@@ -1,0 +1,23 @@
+# Compiled Java output
+*.class
+out/
+target/
+build/
+
+# IDE & OS metadata
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Vault artifacts, keys & secrets (NEVER commit these)
+*.vault
+*.header
+*.pepper
+*owner_private_key*.txt
+
+# Wordlists & cached Markov binary models
+*.bin
+passwords.txt
+rockyou.txt
