@@ -1,5 +1,7 @@
 # SmartVault MTD
 
+[![Latest Release](https://img.shields.io/github/v/release/souriddham-prog/smartvault-mtd)](https://github.com/souriddham-prog/smartvault-mtd/releases/latest)
+[![Build & Release](https://github.com/souriddham-prog/smartvault-mtd/actions/workflows/release.yml/badge.svg)](https://github.com/souriddham-prog/smartvault-mtd/actions/workflows/release.yml)
 [![Java](https://img.shields.io/badge/Java-17%2B%20LTS-orange.svg)](https://openjdk.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)]()
 [![Crypto](https://img.shields.io/badge/Crypto-AES--256--GCM%20%7C%20X25519%20%7C%20PBKDF2--600k%20%7C%20HKDF-blue.svg)]()
@@ -15,8 +17,9 @@
 * **Envelope + Onion Encryption:** Files are encrypted once with a random 256-bit AES-GCM Data Encryption Key (DEK). The DEK is wrapped by a hardened Key Encryption Key (KEK) and dynamically re-wrapped with outer shield layers without re-encrypting the underlying files.
 * **Zero-Plaintext Proximity Detection:** The base password is never stored. At initialization, a keyed 256-bit HMAC-SHA256 positional bigram Bloom filter is built to compute Sørensen–Dice similarity against incoming guesses.
 * **Asymmetric Offline Key Ratcheting (X25519):** Only the owner's X25519 public key resides on the host machine. When triggered, the vault generates an ephemeral X25519 keypair, derives a bias-free 6-bit shift character (64-char alphabet) via ECDH + SHA-256, wraps the DEK in a new RFC 5869 HKDF-SHA256 layer, and wipes the ephemeral secret from RAM.
-* **Offline Owner Recovery (`OwnerResolverV2`):** Using the air-gapped X25519 private key and the vault header's public ephemeral challenges, the legitimate owner reconstructs the exact shift suffix needed to peel all active shield layers.
-* **Behavioral Sequence Classification (V2):** Combines Laplace-smoothed Order-2 Markov log-likelihoods, descending probability monotonicity, and Levenshtein edit distance to distinguish benign human typos from probability-ordered automated crackers (Markov/PCFG generators).
+* **Built-In GUI & Offline Recovery (`RecoveryDialog` / `OwnerResolverV2`):** Using the air-gapped X25519 private key and the vault header's public ephemeral challenges, the legitimate owner reconstructs the exact shift suffix needed to peel all active shield layers—either directly inside the v2.1.0 GUI or via the standalone CLI resolver.
+* **Behavioral Sequence Classification (V2+):** Combines Laplace-smoothed Order-2 Markov log-likelihoods, descending probability monotonicity, and Levenshtein edit distance to distinguish benign human typos from probability-ordered automated crackers (Markov/PCFG generators).
+* **Crash-Safe Atomic Storage & Auto Re-Lock (V2.1):** Encrypted `.vault` slots and `vault_v2.header` are written via `.tmp` staging and atomic moves, and closing the window while unlocked automatically re-encrypts files and wipes the DEK from memory.
 * **Cryptographic Hard Lockout:** After 5 failed attempts, the wrapped DEK is zeroed out in both RAM and disk storage.
 
 ---
@@ -56,18 +59,21 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 
 ---
 
-## Evolution: V1 Prototype vs. V2 Core
+## Evolution: V1 Prototype vs. V2 Core vs. V2.1 Release
 
-| Dimension | V1 (`v1-prototype`) | V2 (`v2-core`) |
-| :--- | :--- | :--- |
-| **Protected Scope** | Single file (`secret.vault`) | Multi-file vault (`v2_item_i.vault` slots) |
-| **Core KDF** | PBKDF2-HMAC-SHA256 (65,536 iterations) | OWASP-aligned PBKDF2-HMAC-SHA256 (**600,000 iterations**) |
-| **Salt & Pepper** | Static salt | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC) |
-| **Timing Side-Channel** | Fast-fail on short guesses / layer mismatch | Constant-work KDF execution even on short or early-failing guesses |
-| **Outer Shield KDF** | Slow PBKDF2 per layer | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) |
-| **Attacker Modeling** | Next-guess trajectory & Markov rollouts | Sequence classifier (`HUMAN_MISTYPE` vs. `PROBING_PATTERN` vs. `AUTOMATED_CRACKER`) |
-| **False-Positive Handling** | Fixed 65% direct / 70% predicted thresholds | Dynamic matrix forgiving benign human mistypes up to 72% similarity |
-| **Recovery CLI** | Single-file header resolution | Multi-file header resolution + optional CLI header path argument |
+| Dimension | V1 (`v1-prototype`) | V2 (`v2.0.0`) | V2.1 (`v2.1.0` Latest) |
+| :--- | :--- | :--- | :--- |
+| **Distribution & CI** | Manual `javac` compilation | Manual `javac` compilation | Executable JAR (`SmartVault-v2.1.0.jar`) + cross-platform GitHub Actions CI & auto-release |
+| **Protected Scope** | Single file (`secret.vault`) | Multi-file vault (`v2_item_i.vault` slots fixed at init) | Live multi-file vault manager (`JList` status, **Add Files** / **Remove Selected** with slot compaction) |
+| **Crash Safety & Lifecycle** | Direct file writes; manual re-lock | Direct file writes; manual re-lock | **Atomic `.tmp` + `ATOMIC_MOVE` writes**, **Auto Re-Lock** on window close, and **One-Click Hard-Lockout Reset** |
+| **Password Management** | Fixed at initialization | Fixed at initialization | **Change Base Password** in unlocked mode (re-wraps DEK, recomputes Bloom filter, resets shield) |
+| **Owner Recovery** | Single-file CLI (`OwnerResolver`) | Multi-file CLI (`OwnerResolverV2`) | Built-in GUI **`RecoveryDialog`** (paste key or load file, Copy Suffix) + full `OwnerResolverV2` CLI compatibility |
+| **Core KDF** | PBKDF2-HMAC-SHA256 (65,536 iterations) | OWASP-aligned PBKDF2-HMAC-SHA256 (**600,000 iterations**) | OWASP PBKDF2-HMAC-SHA256 (**600,000 iterations**) with `char[]` / key memory wiping |
+| **Salt & Pepper** | Static salt | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC) | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC) |
+| **Timing Side-Channel** | Fast-fail on short guesses / layer mismatch | Constant-work KDF execution even on short or early-failing guesses | Constant-work KDF execution even on short or early-failing guesses |
+| **Outer Shield KDF** | Slow PBKDF2 per layer | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) |
+| **Attacker Modeling** | Next-guess trajectory & Markov rollouts | Sequence classifier (`HUMAN_MISTYPE` vs. `PROBING_PATTERN` vs. `AUTOMATED_CRACKER`) | Sequence classifier (`HUMAN_MISTYPE` vs. `PROBING_PATTERN` vs. `AUTOMATED_CRACKER`) |
+| **False-Positive Handling** | Fixed 65% direct / 70% predicted thresholds | Dynamic matrix forgiving benign human mistypes up to 72% similarity | Dynamic matrix forgiving benign human mistypes up to 72% similarity |
 
 ---
 
@@ -77,33 +83,43 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 * **JDK 17 or newer** (`java -version` / `javac -version`). No Maven, Gradle, or external JARs required.
 * *(Optional)* Place a password wordlist (e.g., `rockyou.txt` renamed to `passwords.txt`) in `~/.smartvault/datasets/` (or set `SMARTVAULT_DATASETS`). If absent, SmartVault generates a starter wordlist automatically and caches the compiled Markov model.
 
-### Compile & Run V2 (Recommended)
+### Option 1: Download & Run the Executable JAR (`SmartVault-v2.1.0.jar`)
+
+1. Download `SmartVault-v2.1.0.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
+2. *(Optional)* Supply an external pepper via `SMARTVAULT_PEPPER`, then launch the desktop app:
+
+```bash
+java -jar SmartVault-v2.1.0.jar
+```
+
+### Option 2: Build the JAR from Source
 
 **macOS / Linux:**
 ```bash
-javac -d out v2-core/src/com/smartvault/v2/*.java
+chmod +x scripts/build-jar.sh
+./scripts/build-jar.sh
 
 # Optional: supply an external pepper via environment variable
 export SMARTVAULT_PEPPER="replace-with-high-entropy-secret"
 
-# Launch the Vault GUI
-java -cp out com.smartvault.v2.SmartVaultV2Window
+# Launch the packaged V2.1.0 Vault GUI
+java -jar dist/SmartVault-v2.1.0.jar
 
-# Run the Offline Owner Resolver whenever Shield Level > 0
+# Optional: Run the standalone V2 Offline Owner Resolver CLI whenever Shield Level > 0
 java -cp out com.smartvault.v2.OwnerResolverV2
 ```
 
 **Windows (PowerShell):**
 ```powershell
-javac -d out v2-core\src\com\smartvault\v2\*.java
+.\scripts\build-jar.ps1
 
 # Optional: supply an external pepper via environment variable
 $env:SMARTVAULT_PEPPER = "replace-with-high-entropy-secret"
 
-# Launch the Vault GUI
-java -cp out com.smartvault.v2.SmartVaultV2Window
+# Launch the packaged V2.1.0 Vault GUI
+java -jar dist\SmartVault-v2.1.0.jar
 
-# Run the Offline Owner Resolver whenever Shield Level > 0
+# Optional: Run the standalone V2 Offline Owner Resolver CLI whenever Shield Level > 0
 java -cp out com.smartvault.v2.OwnerResolverV2
 ```
 
