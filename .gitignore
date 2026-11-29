@@ -21,3 +21,6 @@ Thumbs.db
 *.bin
 passwords.txt
 rockyou.txt
+
+# Packaged releases
+dist/

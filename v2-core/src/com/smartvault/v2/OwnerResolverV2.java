@@ -1,5 +1,5 @@
 package com.smartvault.v2;
-
+ 
 import javax.crypto.KeyAgreement;
 import java.io.DataInputStream;
 import java.nio.file.Files;
@@ -36,6 +36,7 @@ public class OwnerResolverV2 {
             Scanner sc = new Scanner(System.in);
             System.out.print("Paste V2 Owner Private Key (Base64): ");
             keyStr = sc.nextLine().trim();
+            sc.close();
         }
 
         byte[] privBytes = Base64.getDecoder().decode(keyStr);

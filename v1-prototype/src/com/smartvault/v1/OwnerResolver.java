@@ -36,6 +36,7 @@ public class OwnerResolver {
             Scanner sc = new Scanner(System.in);
             System.out.print("Paste your Offline Owner Private Key (Base64): ");
             keyStr = sc.nextLine().trim();
+            sc.close();
         }
 
         byte[] privBytes = Base64.getDecoder().decode(keyStr);
