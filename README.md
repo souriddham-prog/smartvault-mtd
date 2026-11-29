@@ -4,7 +4,7 @@
 [![Build & Release](https://github.com/souriddham-prog/smartvault-mtd/actions/workflows/release.yml/badge.svg)](https://github.com/souriddham-prog/smartvault-mtd/actions/workflows/release.yml)
 [![Java](https://img.shields.io/badge/Java-17%2B%20LTS-orange.svg)](https://openjdk.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)]()
-[![Crypto](https://img.shields.io/badge/Crypto-AES--256--GCM%20%7C%20X25519%20%7C%20PBKDF2--600k%20%7C%20HKDF-blue.svg)]()
+[![Crypto](https://img.shields.io/badge/Crypto-AES--256--GCM%20%7C%20X25519%20%7C%20Argon2id%20%7C%20HKDF-blue.svg)]()
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **SmartVault MTD** is a cross-platform desktop file vault written in pure Java (zero external runtime dependencies) that applies **Moving Target Defense (MTD)** to password-protected encryption. Instead of passively waiting for an attacker to exhaust guesses, SmartVault analyzes failed login sequences using a locally trained **Order-2 Markov model** and a **keyed Bloom filter**—dynamically wrapping the encryption key in fresh asymmetric **X25519 onion layers** when guesses converge on the password or exhibit automated cracking behavior.
@@ -59,21 +59,21 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 
 ---
 
-## Evolution: V1 Prototype vs. V2 Core vs. V2.1 Release
+## Evolution: V1 Prototype vs. V2 Core vs. V2.1 vs. V2.2 Release
 
-| Dimension | V1 (`v1-prototype`) | V2 (`v2.0.0`) | V2.1 (`v2.1.0` Latest) |
-| :--- | :--- | :--- | :--- |
-| **Distribution & CI** | Manual `javac` compilation | Manual `javac` compilation | Executable JAR (`SmartVault-v2.1.0.jar`) + cross-platform GitHub Actions CI & auto-release |
-| **Protected Scope** | Single file (`secret.vault`) | Multi-file vault (`v2_item_i.vault` slots fixed at init) | Live multi-file vault manager (`JList` status, **Add Files** / **Remove Selected** with slot compaction) |
-| **Crash Safety & Lifecycle** | Direct file writes; manual re-lock | Direct file writes; manual re-lock | **Atomic `.tmp` + `ATOMIC_MOVE` writes**, **Auto Re-Lock** on window close, and **One-Click Hard-Lockout Reset** |
-| **Password Management** | Fixed at initialization | Fixed at initialization | **Change Base Password** in unlocked mode (re-wraps DEK, recomputes Bloom filter, resets shield) |
-| **Owner Recovery** | Single-file CLI (`OwnerResolver`) | Multi-file CLI (`OwnerResolverV2`) | Built-in GUI **`RecoveryDialog`** (paste key or load file, Copy Suffix) + full `OwnerResolverV2` CLI compatibility |
-| **Core KDF** | PBKDF2-HMAC-SHA256 (65,536 iterations) | OWASP-aligned PBKDF2-HMAC-SHA256 (**600,000 iterations**) | OWASP PBKDF2-HMAC-SHA256 (**600,000 iterations**) with `char[]` / key memory wiping |
-| **Salt & Pepper** | Static salt | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC) | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC) |
-| **Timing Side-Channel** | Fast-fail on short guesses / layer mismatch | Constant-work KDF execution even on short or early-failing guesses | Constant-work KDF execution even on short or early-failing guesses |
-| **Outer Shield KDF** | Slow PBKDF2 per layer | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) |
-| **Attacker Modeling** | Next-guess trajectory & Markov rollouts | Sequence classifier (`HUMAN_MISTYPE` vs. `PROBING_PATTERN` vs. `AUTOMATED_CRACKER`) | Sequence classifier (`HUMAN_MISTYPE` vs. `PROBING_PATTERN` vs. `AUTOMATED_CRACKER`) |
-| **False-Positive Handling** | Fixed 65% direct / 70% predicted thresholds | Dynamic matrix forgiving benign human mistypes up to 72% similarity | Dynamic matrix forgiving benign human mistypes up to 72% similarity |
+| Dimension | V1 (`v1-prototype`) | V2 (`v2.0.0`) | V2.1 (`v2.1.0`) | V2.2 (`v2.2.0` Latest) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Distribution & CI** | Manual `javac` compilation | Manual `javac` compilation | Executable JAR (`SmartVault-v2.1.0.jar`) + cross-platform GitHub Actions CI & auto-release | Executable JAR (`SmartVault-v2.2.0.jar`) + cross-platform CI, RFC 9106 self-test & C++17 benchmarks (`benchmarks/`) |
+| **Protected Scope** | Single file (`secret.vault`) | Multi-file vault (`v2_item_i.vault` slots fixed at init) | Live multi-file vault manager (`JList` status, **Add Files** / **Remove Selected** with slot compaction) | Live multi-file vault manager (`~/.smartvault/v22/vault_v22.header`, Add/Remove, slot compaction) |
+| **Crash Safety & Lifecycle** | Direct file writes; manual re-lock | Direct file writes; manual re-lock | **Atomic `.tmp` + `ATOMIC_MOVE` writes**, **Auto Re-Lock** on window close, and **One-Click Hard-Lockout Reset** | **Atomic `.tmp` + `ATOMIC_MOVE` writes**, **Auto Re-Lock** on window close, and **One-Click Hard-Lockout Reset** |
+| **Password Management** | Fixed at initialization | Fixed at initialization | **Change Base Password** in unlocked mode (re-wraps DEK, recomputes Bloom filter, resets shield) | **Change Base Password** in unlocked mode (re-wraps DEK with Argon2id, recomputes Bloom filter, resets shield) |
+| **Owner Recovery** | Single-file CLI (`OwnerResolver`) | Multi-file CLI (`OwnerResolverV2`) | Built-in GUI **`RecoveryDialog`** (paste key or load file, Copy Suffix) + full `OwnerResolverV2` CLI compatibility | Built-in GUI **`RecoveryDialog`** + 100% binary-compatible `OwnerResolverV2 <vault_v22.header>` support |
+| **Core KDF** | PBKDF2-HMAC-SHA256 (65,536 iterations) | OWASP PBKDF2-HMAC-SHA256 (**600,000 iterations**) | OWASP PBKDF2-HMAC-SHA256 (**600,000 iterations**) with `char[]` / key memory wiping | Pure-Java **RFC 9106 Argon2id** (**64 MiB, t=3**, internal BLAKE2b-512) verified against official test vectors |
+| **Salt & Pepper** | Static salt | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC) | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC) | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC into Argon2id) |
+| **Timing Side-Channel** | Fast-fail on short guesses / layer mismatch | Constant-work KDF execution even on short or early-failing guesses | Constant-work KDF execution even on short or early-failing guesses | Constant-work Argon2id execution even on short or early-failing guesses |
+| **Outer Shield KDF** | Slow PBKDF2 per layer | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) |
+| **Attacker Modeling** | Next-guess trajectory & Markov rollouts | Sequence classifier (`HUMAN_MISTYPE` vs. `PROBING_PATTERN` vs. `AUTOMATED_CRACKER`) | Sequence classifier (`HUMAN_MISTYPE` vs. `PROBING_PATTERN` vs. `AUTOMATED_CRACKER`) | Sequence classifier + standalone **C++17 attacker & memory-hardness benchmark suite** (`benchmarks/`) |
+| **False-Positive Handling** | Fixed 65% direct / 70% predicted thresholds | Dynamic matrix forgiving benign human mistypes up to 72% similarity | Dynamic matrix forgiving benign human mistypes up to 72% similarity | Dynamic matrix forgiving benign human mistypes up to 72% similarity |
 
 ---
 
@@ -83,44 +83,50 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 * **JDK 17 or newer** (`java -version` / `javac -version`). No Maven, Gradle, or external JARs required.
 * *(Optional)* Place a password wordlist (e.g., `rockyou.txt` renamed to `passwords.txt`) in `~/.smartvault/datasets/` (or set `SMARTVAULT_DATASETS`). If absent, SmartVault generates a starter wordlist automatically and caches the compiled Markov model.
 
-### Option 1: Download & Run the Executable JAR (`SmartVault-v2.1.0.jar`)
+### Option 1: Download & Run the Executable JAR (`SmartVault-v2.2.0.jar`)
 
-1. Download `SmartVault-v2.1.0.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
+1. Download `SmartVault-v2.2.0.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
 2. *(Optional)* Supply an external pepper via `SMARTVAULT_PEPPER`, then launch the desktop app:
 
 ```bash
-java -jar SmartVault-v2.1.0.jar
+java -jar SmartVault-v2.2.0.jar
 ```
 
 ### Option 2: Build the JAR from Source
 
 **macOS / Linux:**
 ```bash
-chmod +x scripts/build-jar.sh
-./scripts/build-jar.sh
+chmod +x scripts/build-jar-v22.sh
+./scripts/build-jar-v22.sh
 
 # Optional: supply an external pepper via environment variable
 export SMARTVAULT_PEPPER="replace-with-high-entropy-secret"
 
-# Launch the packaged V2.1.0 Vault GUI
-java -jar dist/SmartVault-v2.1.0.jar
+# Launch the packaged V2.2.0 Vault GUI
+java -jar dist/SmartVault-v2.2.0.jar
+
+# Optional: Run the RFC 9106 Argon2id self-test
+java -cp out com.smartvault.v2.Argon2idSelfTest
 
 # Optional: Run the standalone V2 Offline Owner Resolver CLI whenever Shield Level > 0
-java -cp out com.smartvault.v2.OwnerResolverV2
+java -cp out com.smartvault.v2.OwnerResolverV2 ~/.smartvault/v22/vault_v22.header
 ```
 
 **Windows (PowerShell):**
 ```powershell
-.\scripts\build-jar.ps1
+.\scripts\build-jar-v22.ps1
 
 # Optional: supply an external pepper via environment variable
 $env:SMARTVAULT_PEPPER = "replace-with-high-entropy-secret"
 
-# Launch the packaged V2.1.0 Vault GUI
-java -jar dist\SmartVault-v2.1.0.jar
+# Launch the packaged V2.2.0 Vault GUI
+java -jar dist\SmartVault-v2.2.0.jar
+
+# Optional: Run the RFC 9106 Argon2id self-test
+java -cp out com.smartvault.v2.Argon2idSelfTest
 
 # Optional: Run the standalone V2 Offline Owner Resolver CLI whenever Shield Level > 0
-java -cp out com.smartvault.v2.OwnerResolverV2
+java -cp out com.smartvault.v2.OwnerResolverV2 "$env:USERPROFILE\.smartvault\v22\vault_v22.header"
 ```
 
 ### Compile & Run V1 (Historical Prototype)
@@ -144,6 +150,28 @@ java -cp out com.smartvault.v1.OwnerResolver
 2. **Simulate an Attack:** Enter probability-ordered or sequential guesses (e.g., `falcon123`, `falcon12`, `falcon1`). Observe the behavioral classifier trigger `AUTOMATED_CRACKER` or `PROBING_PATTERN` and ratchet the vault to **Shield Level 1+**.
 3. **Recover as Owner:** Run `OwnerResolverV2` to compute the required shift suffix from the ephemeral public challenges in `vault_v2.header`, then unlock using `<BasePassword><ShiftSuffix>`.
 4. **Edit & Re-Lock:** Edit the restored plaintext files and click **Re-Lock V2** to re-encrypt and remove plaintext copies.
+
+---
+
+## Benchmarks & Empirical Evaluation
+
+SmartVault v2.2.0 includes a standalone **C++17 Attacker & Memory-Hardness Simulator** (`benchmarks/cpp-attacker-sim/attacker_sim.cpp`) and JVM classifier evaluator (`benchmarks/java-eval/ClassifierBenchmark.java`):
+
+* **Memory-Hardness (4-thread C++17):** Compute-only SHA-256 (1,000 rounds/guess, `< 0.1 MiB` RAM) runs at **5,333.33 guesses/sec** vs. **19.12 guesses/sec** for Argon2-style 64 MiB/thread (**256.0 MiB** peak RAM) — a **278.9x slowdown**.
+* **Behavioral Classifier (300 traces, JVM):** **158.44 µs/sequence** average latency, **67.67%** overall 3-class accuracy, **79.00%** cracker threat-flagged rate (**70.00%** exact `AUTOMATED_CRACKER` recall), and **28.00%** human false-ratchet rate on short sequences.
+
+See [`docs/architecture.md`](docs/architecture.md) for the full 3x3 confusion matrix and analysis. To reproduce locally (requires JDK 17+ and `g++` or `clang++` with C++17 support):
+
+**macOS / Linux:**
+```bash
+chmod +x benchmarks/run-benchmark.sh
+./benchmarks/run-benchmark.sh
+```
+
+**Windows (PowerShell):**
+```powershell
+.\benchmarks\run-benchmark.ps1
+```
 
 ---
 

@@ -27,24 +27,29 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Compile v1-prototype and v2-core
+      - name: Compile v1-prototype, v2-core, and benchmarks/java-eval
         shell: bash
         run: |
-          mkdir -p out/v1 out/v2
+          mkdir -p out out/v1 out/bench
           javac --release 17 -d out/v1 v1-prototype/src/com/smartvault/v1/*.java
-          javac --release 17 -d out/v2 v2-core/src/com/smartvault/v2/*.java
+          javac --release 17 -d out v2-core/src/com/smartvault/v2/*.java
+          javac --release 17 -cp out -d out/bench benchmarks/java-eval/*.java
+
+      - name: Verify RFC 9106 Argon2id Test Vector
+        shell: bash
+        run: java -cp out com.smartvault.v2.Argon2idSelfTest
 
       - name: Build executable JAR (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          chmod +x scripts/build-jar.sh
-          ./scripts/build-jar.sh
+          chmod +x scripts/build-jar-v22.sh
+          ./scripts/build-jar-v22.sh
 
       - name: Build executable JAR (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/build-jar.ps1
+        run: ./scripts/build-jar-v22.ps1
 
   release:
     name: Package and Publish Release
@@ -64,11 +69,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Build release JAR
+      - name: Build release JAR (SmartVaultV22Window)
         shell: bash
         run: |
-          chmod +x scripts/build-jar.sh
-          ./scripts/build-jar.sh "${GITHUB_REF_NAME}"
+          chmod +x scripts/build-jar-v22.sh
+          ./scripts/build-jar-v22.sh "${GITHUB_REF_NAME}"
 
       - name: Attach JAR to GitHub Release
         uses: softprops/action-gh-release@v2

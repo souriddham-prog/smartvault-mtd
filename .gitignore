@@ -24,3 +24,6 @@ rockyou.txt
 
 # Packaged releases
 dist/
+
+# Benchmark artifacts
+benchmarks/output/

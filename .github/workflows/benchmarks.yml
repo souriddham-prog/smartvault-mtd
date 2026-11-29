@@ -1,0 +1,54 @@
+name: Argon2id & C++17 Benchmarks
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+
+jobs:
+  verify-and-benchmark:
+    name: Verify & Benchmark (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Temurin JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Compile v1-prototype and v2-core
+        shell: bash
+        run: |
+          mkdir -p out/v1 out/v2
+          javac --release 17 -d out/v1 v1-prototype/src/com/smartvault/v1/*.java
+          javac --release 17 -d out/v2 v2-core/src/com/smartvault/v2/*.java
+
+      - name: Run RFC 9106 Argon2id Self-Test
+        shell: bash
+        run: java -cp out/v2 com.smartvault.v2.Argon2idSelfTest
+
+      - name: Compile and Run C++17 Simulator & Classifier Benchmark
+        shell: bash
+        run: |
+          chmod +x benchmarks/run-benchmark.sh
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            CXX=clang++ ./benchmarks/run-benchmark.sh
+          else
+            ./benchmarks/run-benchmark.sh
+          fi
+
+      - name: Build v2.2.0 Executable JAR
+        shell: bash
+        run: |
+          chmod +x scripts/build-jar-v22.sh
+          ./scripts/build-jar-v22.sh
