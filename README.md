@@ -13,14 +13,14 @@
 
 ## Key Capabilities
 
-* **Cross-Platform & Zero Dependencies:** Runs natively on Windows, macOS, and Linux on standard **JDK 17+ LTS** using `javax.crypto`, `java.security` (X25519), and Swing. Automatically applies `600` (`rw-------`) POSIX permissions to key and pepper files on Linux and macOS.
+* **Cross-Platform & Zero Dependencies:** Runs natively on Windows, macOS, and Linux on standard **JDK 17+ LTS** using `javax.crypto`, `java.security` (X25519), and Swing. Automatically applies `600` (`rw-------`) POSIX permissions on Linux/macOS and owner-only ACL permissions (`AclFileAttributeView`) on Windows.
 * **Envelope + Onion Encryption:** Files are encrypted once with a random 256-bit AES-GCM Data Encryption Key (DEK). The DEK is wrapped by a hardened Key Encryption Key (KEK) and dynamically re-wrapped with outer shield layers without re-encrypting the underlying files.
 * **Zero-Plaintext Proximity Detection:** The base password is never stored. At initialization, a keyed 256-bit HMAC-SHA256 positional bigram Bloom filter is built to compute Sørensen–Dice similarity against incoming guesses.
-* **Asymmetric Offline Key Ratcheting (X25519):** Only the owner's X25519 public key resides on the host machine. When triggered, the vault generates an ephemeral X25519 keypair, derives a bias-free 6-bit shift character (64-char alphabet) via ECDH + SHA-256, wraps the DEK in a new RFC 5869 HKDF-SHA256 layer, and wipes the ephemeral secret from RAM.
-* **Built-In GUI & Offline Recovery (`RecoveryDialog` / `OwnerResolverV2`):** Using the air-gapped X25519 private key and the vault header's public ephemeral challenges, the legitimate owner reconstructs the exact shift suffix needed to peel all active shield layers—either directly inside the v2.1.0 GUI or via the standalone CLI resolver.
+* **Encrypted Owner Keystore (`.svkey`) & Recovery (`RecoveryDialogV23` / `OwnerResolverV2`):** In V2.3, the owner's X25519 private key is never saved in plaintext—it is encrypted at rest (`owner_private_key_v23.svkey`) via AES-256-GCM + Argon2id (`64 MiB`, `t=3`) under a separate Recovery Passphrase, decrypted strictly in RAM inside `RecoveryDialogV23` (opening directly inside `~/.smartvault/keys/`).
+* **Honey Encryption Decoy Mode (V2.3):** When automated cracking or high-risk probing is detected, a deterministic Distribution-Transforming Encoder (`HoneyVaultEngine`) materializes format-aware plausible decoys (`.txt`, `.csv`, `.json`, `.java`/`.py`/`.cpp`, and binary headers) inside `decoy_session/` and logs a hashed forensic trace to `honey_audit.log` without touching real `.vault` ciphertexts.
 * **Behavioral Sequence Classification (V2+):** Combines Laplace-smoothed Order-2 Markov log-likelihoods, descending probability monotonicity, and Levenshtein edit distance to distinguish benign human typos from probability-ordered automated crackers (Markov/PCFG generators).
-* **Crash-Safe Atomic Storage & Auto Re-Lock (V2.1):** Encrypted `.vault` slots and `vault_v2.header` are written via `.tmp` staging and atomic moves, and closing the window while unlocked automatically re-encrypts files and wipes the DEK from memory.
-* **Cryptographic Hard Lockout:** After 5 failed attempts, the wrapped DEK is zeroed out in both RAM and disk storage.
+* **Crash-Safe Atomic Storage & Auto Re-Lock (V2.1+):** Encrypted `.vault` slots and headers are written via `.tmp` staging and atomic moves, and closing the window while unlocked automatically re-encrypts files and wipes the DEK from memory.
+* **Cryptographic Hard Lockout:** After 5 failed attempts (when Honey Deception is off or non-flagged), the wrapped DEK is zeroed out in both RAM and disk storage.
 
 ---
 
@@ -59,21 +59,19 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 
 ---
 
-## Evolution: V1 Prototype vs. V2 Core vs. V2.1 vs. V2.2 Release
+## Evolution: V1 Prototype vs. V2 Core vs. V2.1 vs. V2.2 vs. V2.3 Release
 
-| Dimension | V1 (`v1-prototype`) | V2 (`v2.0.0`) | V2.1 (`v2.1.0`) | V2.2 (`v2.2.0` Latest) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Distribution & CI** | Manual `javac` compilation | Manual `javac` compilation | Executable JAR (`SmartVault-v2.1.0.jar`) + cross-platform GitHub Actions CI & auto-release | Executable JAR (`SmartVault-v2.2.0.jar`) + cross-platform CI, RFC 9106 self-test & C++17 benchmarks (`benchmarks/`) |
-| **Protected Scope** | Single file (`secret.vault`) | Multi-file vault (`v2_item_i.vault` slots fixed at init) | Live multi-file vault manager (`JList` status, **Add Files** / **Remove Selected** with slot compaction) | Live multi-file vault manager (`~/.smartvault/v22/vault_v22.header`, Add/Remove, slot compaction) |
-| **Crash Safety & Lifecycle** | Direct file writes; manual re-lock | Direct file writes; manual re-lock | **Atomic `.tmp` + `ATOMIC_MOVE` writes**, **Auto Re-Lock** on window close, and **One-Click Hard-Lockout Reset** | **Atomic `.tmp` + `ATOMIC_MOVE` writes**, **Auto Re-Lock** on window close, and **One-Click Hard-Lockout Reset** |
-| **Password Management** | Fixed at initialization | Fixed at initialization | **Change Base Password** in unlocked mode (re-wraps DEK, recomputes Bloom filter, resets shield) | **Change Base Password** in unlocked mode (re-wraps DEK with Argon2id, recomputes Bloom filter, resets shield) |
-| **Owner Recovery** | Single-file CLI (`OwnerResolver`) | Multi-file CLI (`OwnerResolverV2`) | Built-in GUI **`RecoveryDialog`** (paste key or load file, Copy Suffix) + full `OwnerResolverV2` CLI compatibility | Built-in GUI **`RecoveryDialog`** + 100% binary-compatible `OwnerResolverV2 <vault_v22.header>` support |
-| **Core KDF** | PBKDF2-HMAC-SHA256 (65,536 iterations) | OWASP PBKDF2-HMAC-SHA256 (**600,000 iterations**) | OWASP PBKDF2-HMAC-SHA256 (**600,000 iterations**) with `char[]` / key memory wiping | Pure-Java **RFC 9106 Argon2id** (**64 MiB, t=3**, internal BLAKE2b-512) verified against official test vectors |
-| **Salt & Pepper** | Static salt | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC) | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC) | Per-vault random 16-byte salt + external **Pepper** (pre-HMAC into Argon2id) |
-| **Timing Side-Channel** | Fast-fail on short guesses / layer mismatch | Constant-work KDF execution even on short or early-failing guesses | Constant-work KDF execution even on short or early-failing guesses | Constant-work Argon2id execution even on short or early-failing guesses |
-| **Outer Shield KDF** | Slow PBKDF2 per layer | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) | Fast RFC 5869 **HKDF-SHA256** (Extract-then-Expand, <1 ms/layer) |
-| **Attacker Modeling** | Next-guess trajectory & Markov rollouts | Sequence classifier (`HUMAN_MISTYPE` vs. `PROBING_PATTERN` vs. `AUTOMATED_CRACKER`) | Sequence classifier (`HUMAN_MISTYPE` vs. `PROBING_PATTERN` vs. `AUTOMATED_CRACKER`) | Sequence classifier + standalone **C++17 attacker & memory-hardness benchmark suite** (`benchmarks/`) |
-| **False-Positive Handling** | Fixed 65% direct / 70% predicted thresholds | Dynamic matrix forgiving benign human mistypes up to 72% similarity | Dynamic matrix forgiving benign human mistypes up to 72% similarity | Dynamic matrix forgiving benign human mistypes up to 72% similarity |
+| Dimension | V1 (`v1-prototype`) | V2 (`v2.0.0`) | V2.1 (`v2.1.0`) | V2.2 (`v2.2.0`) | V2.3 (`v2.3.0` Latest) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Distribution & CI** | Manual `javac` compilation | Manual `javac` compilation | Executable JAR (`SmartVault-v2.1.0.jar`) + cross-platform CI | Executable JAR (`SmartVault-v2.2.0.jar`) + RFC 9106 & C++17 benchmarks | Executable JAR (`SmartVault-v2.3.0.jar`) + `V23SecuritySelfTest` & `Argon2idSelfTest` CI |
+| **Protected Scope** | Single file (`secret.vault`) | Multi-file vault (`v2_item_i.vault` fixed at init) | Live multi-file manager (Add/Remove + slot compaction) | Live multi-file manager (`~/.smartvault/v22/vault_v22.header`) | Live multi-file manager (`~/.smartvault/v23/vault_v23.header`) + decoy isolation |
+| **Crash Safety & OS Hardening** | Direct file writes | Direct file writes | Atomic `.tmp` + `ATOMIC_MOVE`; POSIX `600` | Atomic `.tmp` + `ATOMIC_MOVE`; POSIX `600` | Atomic `.tmp` + `ATOMIC_MOVE`; **POSIX `600` & Windows `AclFileAttributeView`** |
+| **Owner Keystore** | Plaintext `.txt` | Plaintext `.txt` | Plaintext `.txt` | Plaintext `.txt` (`owner_private_key_v22.txt`) | **Encrypted `.svkey`** (`SVKEY23` AES-256-GCM + Argon2id `64 MiB, t=3`, separate Recovery Passphrase) |
+| **Owner Recovery** | Single-file CLI (`OwnerResolver`) | Multi-file CLI (`OwnerResolverV2`) | GUI `RecoveryDialog` + `OwnerResolverV2` CLI | GUI `RecoveryDialog` + `OwnerResolverV2` CLI | **Upgraded `RecoveryDialogV23`** (opens `~/.smartvault/keys/`, decrypts `.svkey` strictly in RAM) + `OwnerResolverV2` |
+| **Deceptive Defense** | None | None | None | None | **Honey Encryption Decoy Mode** (deterministic DTE decoys + silent `honey_audit.log`, real `.vault` intact) |
+| **Core KDF** | PBKDF2-HMAC-SHA256 (65,536 iters) | PBKDF2-HMAC-SHA256 (600,000 iters) | PBKDF2-HMAC-SHA256 (600,000 iters) | Pure-Java RFC 9106 **Argon2id** (**64 MiB, t=3**) | Pure-Java RFC 9106 **Argon2id** (**64 MiB, t=3**) + Pre-HMAC Pepper |
+| **Timing Side-Channel** | Fast-fail on short/mismatch | Constant-work KDF | Constant-work KDF | Constant-work Argon2id | Constant-work Argon2id |
+| **Outer Shield & Classifier** | PBKDF2 layers; basic Markov | HKDF-SHA256 + 3-class Markov AI | HKDF-SHA256 + 3-class Markov AI | HKDF-SHA256 + 3-class AI + C++17 benchmarks | HKDF-SHA256 + 3-class AI + Honey Decoy escalation |
 
 ---
 
@@ -83,50 +81,52 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 * **JDK 17 or newer** (`java -version` / `javac -version`). No Maven, Gradle, or external JARs required.
 * *(Optional)* Place a password wordlist (e.g., `rockyou.txt` renamed to `passwords.txt`) in `~/.smartvault/datasets/` (or set `SMARTVAULT_DATASETS`). If absent, SmartVault generates a starter wordlist automatically and caches the compiled Markov model.
 
-### Option 1: Download & Run the Executable JAR (`SmartVault-v2.2.0.jar`)
+### Option 1: Download & Run the Executable JAR (`SmartVault-v2.3.0.jar`)
 
-1. Download `SmartVault-v2.2.0.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
+1. Download `SmartVault-v2.3.0.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
 2. *(Optional)* Supply an external pepper via `SMARTVAULT_PEPPER`, then launch the desktop app:
 
 ```bash
-java -jar SmartVault-v2.2.0.jar
+java -jar SmartVault-v2.3.0.jar
 ```
 
 ### Option 2: Build the JAR from Source
 
 **macOS / Linux:**
 ```bash
-chmod +x scripts/build-jar-v22.sh
-./scripts/build-jar-v22.sh
+chmod +x scripts/build-jar-v23.sh
+./scripts/build-jar-v23.sh
 
 # Optional: supply an external pepper via environment variable
 export SMARTVAULT_PEPPER="replace-with-high-entropy-secret"
 
-# Launch the packaged V2.2.0 Vault GUI
-java -jar dist/SmartVault-v2.2.0.jar
+# Launch the packaged V2.3.0 Vault GUI
+java -jar dist/SmartVault-v2.3.0.jar
 
-# Optional: Run the RFC 9106 Argon2id self-test
+# Optional: Run the RFC 9106 Argon2id and V2.3 Security self-tests
 java -cp out com.smartvault.v2.Argon2idSelfTest
+java -cp out com.smartvault.v2.V23SecuritySelfTest
 
 # Optional: Run the standalone V2 Offline Owner Resolver CLI whenever Shield Level > 0
-java -cp out com.smartvault.v2.OwnerResolverV2 ~/.smartvault/v22/vault_v22.header
+java -cp out com.smartvault.v2.OwnerResolverV2 ~/.smartvault/v23/vault_v23.header
 ```
 
 **Windows (PowerShell):**
 ```powershell
-.\scripts\build-jar-v22.ps1
+.\scripts\build-jar-v23.ps1
 
 # Optional: supply an external pepper via environment variable
 $env:SMARTVAULT_PEPPER = "replace-with-high-entropy-secret"
 
-# Launch the packaged V2.2.0 Vault GUI
-java -jar dist\SmartVault-v2.2.0.jar
+# Launch the packaged V2.3.0 Vault GUI
+java -jar dist\SmartVault-v2.3.0.jar
 
-# Optional: Run the RFC 9106 Argon2id self-test
+# Optional: Run the RFC 9106 Argon2id and V2.3 Security self-tests
 java -cp out com.smartvault.v2.Argon2idSelfTest
+java -cp out com.smartvault.v2.V23SecuritySelfTest
 
 # Optional: Run the standalone V2 Offline Owner Resolver CLI whenever Shield Level > 0
-java -cp out com.smartvault.v2.OwnerResolverV2 "$env:USERPROFILE\.smartvault\v22\vault_v22.header"
+java -cp out com.smartvault.v2.OwnerResolverV2 "$env:USERPROFILE\.smartvault\v23\vault_v23.header"
 ```
 
 ### Compile & Run V1 (Historical Prototype)

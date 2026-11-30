@@ -35,21 +35,23 @@ jobs:
           javac --release 17 -d out v2-core/src/com/smartvault/v2/*.java
           javac --release 17 -cp out -d out/bench benchmarks/java-eval/*.java
 
-      - name: Verify RFC 9106 Argon2id Test Vector
+      - name: Verify Argon2id RFC 9106 & V2.3 Security Self-Tests
         shell: bash
-        run: java -cp out com.smartvault.v2.Argon2idSelfTest
+        run: |
+          java -cp out com.smartvault.v2.Argon2idSelfTest
+          java -cp out com.smartvault.v2.V23SecuritySelfTest
 
       - name: Build executable JAR (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          chmod +x scripts/build-jar-v22.sh
-          ./scripts/build-jar-v22.sh
+          chmod +x scripts/build-jar-v23.sh
+          ./scripts/build-jar-v23.sh
 
       - name: Build executable JAR (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/build-jar-v22.ps1
+        run: ./scripts/build-jar-v23.ps1
 
   release:
     name: Package and Publish Release
@@ -69,11 +71,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Build release JAR (SmartVaultV22Window)
+      - name: Build release JAR (SmartVaultV23Window)
         shell: bash
         run: |
-          chmod +x scripts/build-jar-v22.sh
-          ./scripts/build-jar-v22.sh "${GITHUB_REF_NAME}"
+          chmod +x scripts/build-jar-v23.sh
+          ./scripts/build-jar-v23.sh "${GITHUB_REF_NAME}"
 
       - name: Attach JAR to GitHub Release
         uses: softprops/action-gh-release@v2

@@ -89,3 +89,35 @@ Evaluated via `benchmarks/run-benchmark.ps1` (`ClassifierBenchmark.java` against
 
 > [!NOTE]
 > Why short 2–3 guess human sequences can trigger false ratchets under the minimal starter wordlist: when a user types an idiosyncratic passphrase absent from the 15-word starter vocabulary, consecutive typos fall back to the `-9.5` floor log-likelihood, making $\ell(g_i) \le \ell(g_{i-1}) + 0.12$ hold trivially (`monotonicity = 1.0`). If a CapsLock slip or multi-character typo also yields Levenshtein distance $d \ge 4$ between consecutive guesses, the rule `monotonicity >= 0.75 && stemJumps >= 1` classifies the trace as `AUTOMATED_CRACKER`—even when `BloomSimilarity` is low. Providing a full password corpus (e.g., `rockyou.txt` via `SMARTVAULT_DATASETS`) gives smoother transition distributions across character bigrams.
+
+---
+
+## 5. V2.3 Deceptive Defense & Keystore Hardening
+
+SmartVault v2.3.0 eliminates plaintext owner private key files on disk and introduces deterministic Honey Encryption deception (`EncryptedKeyStore.java`, `HoneyVaultEngine.java`, `RecoveryDialogV23.java`, `VaultStorageV23.java`, and `SmartVaultV23Window.java`).
+
+### Encrypted Owner Keystore (`owner_private_key_v23.svkey`)
+Instead of writing the X25519 PKCS#8 private key in Base64 `.txt`, `EncryptedKeyStore` wraps the raw key bytes inside an authenticated binary envelope under a user-chosen **Recovery Passphrase** (minimum 8 characters, separate from the vault base password):
+
+```text
++--------------------+--------------------+--------------------+----------------------------------+
+| Magic ("SVKEY23\0")| Argon2id Salt      | AES-GCM IV         | AES-256-GCM Ciphertext + Tag     |
+| 8 bytes (US-ASCII) | 16 bytes (random)  | 12 bytes (random)  | N bytes + 16-byte (128-bit) tag  |
++--------------------+--------------------+--------------------+----------------------------------+
+|<----------------------- 36-byte Header Authenticated as GCM AAD ------------------------------->|
+```
+
+* **Key Derivation:** $\text{KEK}_{\text{key}} = \text{Argon2id}(\text{RecoveryPassphrase},\; \text{salt},\; m=65536\text{ KiB},\; t=3,\; p=1,\; T=32)$.
+* **Authentication & AAD:** The 36-byte header (`magic || salt || iv`) is passed as AES-GCM Additional Authenticated Data (`updateAAD`) so tampering with the magic, salt, IV, or ciphertext triggers `AEADBadTagException`.
+* **OS-Level File Hardening:** Writes go through a sibling `.tmp` file hardened before and after `ATOMIC_MOVE` replacement—applying POSIX `600` (`rw-------`) permissions via `PosixFileAttributeView` on Linux/macOS, and owner-only NTFS ACLs via `AclFileAttributeView` on Windows.
+* **RAM-Only Recovery (`RecoveryDialogV23`):** Selecting a `.svkey` file in `~/.smartvault/keys/` prompts for the Recovery Passphrase, decrypts the X25519 key in RAM, derives the shift suffix against `vault_v23.header`, and immediately zeroes all key and passphrase arrays.
+
+### Honey Encryption & Deterministic Decoy Engine (`HoneyVaultEngine`)
+When **Honey Deception Mode** is enabled and an unlock attempt fails with `AUTOMATED_CRACKER` (or `PROBING_PATTERN` at `failedAttempts >= 4`), `HoneyVaultEngine` acts as a deterministic Distribution-Transforming Encoder (DTE):
+
+1. **Per-Slot Deterministic Seed:**
+   $$\text{seed}_i = \text{SHA-256}(\text{vaultSalt} \;\|\; \text{"SMARTVAULT-HONEY-V23"} \;\|\; \text{wrongPasswordBytes} \;\|\; \text{BE32}(i))$$
+   The same wrong password always yields identical decoy files, while distinct guesses yield distinct plausible decoys.
+2. **Format-Aware Decoys:** A 256-bit SHA-256 CTR byte stream produces extension-matched content (`.txt`, `.md`, `.log`, `.csv`, `.tsv`, `.json`, `.java`, `.py`, `.cpp`, minimal valid `.png`/`.pdf` signatures, or padded binary stubs).
+3. **Zero-Data-Loss Isolation:** Before entering a decoy session, `VaultStorageV23.areAllRealSlotsIntact` verifies `vault_v23.header` and every `v23_item_i.vault` slot on disk. Decoys are materialized solely inside `~/.smartvault/v23/decoy_session/`, the real vault silently ratchets `shieldLevel + 1` in `vault_v23.header` without touching `v23_item_*.vault`, and `SmartVaultV23Window` displays a convincing `[ACCESS GRANTED]` decoy session. Closing or re-locking deletes `decoy_session/` without modifying real ciphertexts.
+4. **Silent Forensic Audit (`honey_audit.log`):** Each deception event appends an owner-hardened log line recording the UTC timestamp, decoy session ID, classifier verdict, Shield Level, and SHA-256 fingerprint of the guess (never plaintext).
