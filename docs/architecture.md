@@ -167,3 +167,56 @@ Head-to-head evaluation via `benchmarks/run-v3-comparison.ps1` (`V3VsV2Classifie
 * **Probing/Tweaking Catch Rate:** **100.00%** (0/100 missed as `HUMAN_MISTYPE`)
 * **Human False-Ratchet Rate:** **20.00%** (20/100, reduced `-8.00 pp` from V2's 28.00%)
 * **Average Scoring Latency:** **174.71 µs/sequence** (vs. V2's 66.85 µs/sequence)
+
+---
+
+## 7. V3.1 Disk Hygiene & Tamper-Evident Forensics
+
+SmartVault v3.1.0 (`KeyCommittingAead.java`, `VaultStorageV31.java`, `ForwardSecureAuditLog.java`, `SmartVaultV31Window.java`) closes multi-key AES-GCM collision attacks, eliminates plaintext filename leakage from vault headers, and adds forward-secure, tamper-evident forensic audit logging.
+
+### Key-Committing Slot AEAD (`"SV31SLOT"`, `KeyCommittingAead`)
+Standard AES-GCM is non-key-committing: two distinct keys $K_1 \neq K_2$ can produce valid decryption tags for the same ciphertext (e.g., AWS-2025-032). V3.1 replaces raw GCM slots (`~/.smartvault/v31/v31_item_i.vault`) with a CMT-4 style key-committing envelope:
+
+1. **Per-Slot Key Derivation:** From the 32-byte `masterSeed`, `VaultStorageV31.deriveSlotKey` derives a unique per-slot key:
+   $$\text{slotKey}_i = \text{HMAC-SHA256}(\text{masterSeed},\; \text{"SV31-SLOT-KEY"} \;\|\; \text{BE32}(i))$$
+2. **Domain-Separated Encryption & Commitment Subkeys:** For a fresh 96-bit random nonce $N$, `KeyCommittingAead` derives independent HKDF-style HMAC-SHA256 subkeys:
+   $$K_{\text{enc}} = \text{HMAC-SHA256}(\text{slotKey}_i,\; \text{"SV31-ENC"} \;\|\; N \;\|\; \text{BE32}(i))$$
+   $$K_{\text{cmt}} = \text{HMAC-SHA256}(\text{slotKey}_i,\; \text{"SV31-CMT"} \;\|\; N \;\|\; \text{BE32}(i))$$
+3. **SHA3-256 Commitment Binding Slot & Filename:** Computing $h_{\text{file}} = \text{SHA-256}(\text{filename}_{\text{UTF-8}})$:
+   $$C_{\text{key}} = \text{SHA3-256}(K_{\text{cmt}} \;\|\; N \;\|\; \text{BE32}(i) \;\|\; h_{\text{file}})$$
+4. **Binary Slot Envelope (`68` bytes total overhead):**
+   ```text
+   +--------------------+----------------+----------------------+----------------------------------+
+   | Magic ("SV31SLOT") | Nonce N        | Key Commitment C_key | AES-256-GCM Ciphertext + Tag     |
+   | 8 bytes (US-ASCII) | 12 bytes       | 32 bytes (SHA3-256)  | P bytes + 16-byte (128-bit) tag  |
+   +--------------------+----------------+----------------------+----------------------------------+
+   |<----------------------- HEADER_BYTES = 52 ------------------------>|
+   ```
+   AES-256-GCM is initialized with $K_{\text{enc}}$, $N$, and `AAD = C_key || BE32(i) || h_file`.
+5. **Constant-Time Verification & Batch Commitment:** `decryptSlot` recomputes `expectedCKey` and checks `MessageDigest.isEqual(storedCKey, expectedCKey)` *before* invoking `Cipher` decryption, rejecting wrong keys, swapped slot indices, filename mismatches, or modified `C_key` tags. Across all $n$ slots, `computeBatchCommitment` computes $\text{SHA3-256}(\text{BE32}(n) \| \text{BE32}(|C_0|) \| C_0 \| \dots)$ stored inside the encrypted manifest and checked via `verifyBatchCommitments`.
+
+### Padded AES-CTR Honey-Encrypted Metadata Manifest (`VaultStorageV31`)
+Previous headers stored guarded file paths and byte sizes in the clear. In V3.1 (`~/.smartvault/v31/vault_v31.header`, magic `"SVLT31\0"`):
+
+1. **Zero Plaintext Paths in Header:** `vault_v31.header` contains only scalar counters (`slotCount`, `shieldLevel`, `failedAttempts`, `hardLocked`), `vaultSalt`, `auditGenesisHash`, `ctrHoneyEnvelope`, `encryptedManifest`, `dekCommitment`, `ownerPublicKeyBytes`, `bloomHmacKey`, `passwordBloomFilter`, and `challengePubKeys`.
+2. **Fixed-Size Padded CTR Manifest:** The manifest payload (`"SV31MAN\0"` || `slotCount` || `[UTF8 path, int64 plainBytes]...` || `batchCommitment`) is padded with CSPRNG random bytes to a minimum block size of `MANIFEST_BLOCK_BYTES = 8192` bytes (expanding in `4096`-byte steps if needed) and encrypted using unauthenticated `AES/CTR/NoPadding` under a random 16-byte `manifestIv` (`16B IV || CT`) and derived manifest key:
+   $$K_{\text{man}} = \text{HMAC-SHA256}(\text{KEK}_0,\; \text{"SV31-MANIFEST-CTR"})$$
+3. **Joint X25519 CTR Shield Ratcheting:** `ratchetCtrShieldLayer` wraps *both* `ctrHoneyEnvelope` and `encryptedManifest` with fresh ephemeral X25519 + HKDF-SHA256 AES-CTR layers (`deriveLayerCtrIv` using `"V31_CTR_LAYER_" || layerIndex`).
+4. **Oracle-Free Wrong-Password Synthesis:** Wrong passwords execute constant-work Argon2id and unwrap pseudorandom `candidateSeed` / `candidateManifestBytes` without raising `AEADBadTagException`. Exact plaintext sizes are recovered strictly from on-disk slot sizes (`KeyCommittingAead.plaintextSizeFromSlotSize(encryptedSlotBytes) = encryptedSlotBytes - 68`), paired with deterministic synthetic filenames (`synthesizePlausibleFilenames`) and `CanaryTokenInjector` URLs inside `~/.smartvault/v31/session_files/` without disturbing real `v31_item_*.vault` files. Owner keys remain protected in `~/.smartvault/keys/owner_private_key_v31.svkey` via `EncryptedKeyStore` and unlock via `RecoveryDialogV3`.
+
+### Forward-Secure Ratcheting HMAC Audit Chain (`ForwardSecureAuditLog`)
+To ensure local telemetry cannot be silently rewritten or trimmed after an intrusion, V3.1 logs every deceptive event to `~/.smartvault/v31/audit_chain.log` using a Bellare–Yee ratcheting chain key stored atomically with owner-only OS permissions in `~/.smartvault/v31/.audit_chain.key`:
+
+1. **Header-Anchored Genesis:** At vault initialization, `vault_v31.header` commits to:
+   $$H_0 = \text{SHA-256}(\text{"SMARTVAULT-V31-AUDIT-GENESIS"} \;\|\; \text{vaultSalt})$$
+2. **Hash Chain & Per-Entry Ratcheting MAC:** For each sequence index $i \ge 0$ (`prev_0 = H_0`, `prev_i = hash_{i-1}`):
+   $$\text{hash}_i = \text{SHA-256}(\text{prev}_i \;\|\; \text{payload}_i)$$
+   $$\text{mac}_i = \text{HMAC-SHA256}(\text{chainKey}_i,\; \text{hash}_i)$$
+   written as one append-only line:
+   ```text
+   seq=<i> | prev=<hex> | hash=<hex> | mac=<hex> | <UTC_timestamp> | <tokenId> | <slotIndex> | <verdict> | <shieldLevel> | <SHA256(guess)> | <canaryUri>
+   ```
+3. **Irreversible Key Ratchet:** Immediately after each append succeeds, `.audit_chain.key` is atomically overwritten with:
+   $$\text{chainKey}_{i+1} = \text{SHA-256}(\text{"SV31-RATCHET"} \;\|\; \text{chainKey}_i)$$
+   and prior key bytes are wiped in memory, preventing post-compromise forgery of historical MACs.
+4. **Hidden Integrity Verifier (`Ctrl+Shift+V`):** Inside `SmartVaultV31Window`, pressing `Ctrl+Shift+V` runs `ForwardSecureAuditLog.verifyChain(auditLogFile, header.auditGenesisHash)`, checking sequence continuity (`seq = 0..n-1`), genesis linkage, `prev` pointers, and SHA-256 entry hashes to report `INTACT` or `TAMPERED` (catching single-character edits or mid-chain line deletions) with zero visible deceptive terminology in regular UI labels or logs.

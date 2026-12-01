@@ -35,24 +35,25 @@ jobs:
           javac --release 17 -d out v2-core/src/com/smartvault/v2/*.java v3-core/src/com/smartvault/v3/*.java
           javac --release 17 -cp out -d out/bench benchmarks/java-eval/*.java
 
-      - name: Verify Argon2id, V2.3, and V3.0 Security Self-Tests
+      - name: Verify Argon2id, V2.3, V3.0, and V3.1 Security Self-Tests
         shell: bash
         run: |
           java -cp out com.smartvault.v2.Argon2idSelfTest
           java -cp out com.smartvault.v2.V23SecuritySelfTest
           java -cp out com.smartvault.v3.V30SecuritySelfTest
+          java -cp out com.smartvault.v3.V31SecuritySelfTest
 
       - name: Build executable JAR (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          chmod +x scripts/build-jar-v30.sh
-          ./scripts/build-jar-v30.sh
+          chmod +x scripts/build-jar-v31.sh
+          ./scripts/build-jar-v31.sh
 
       - name: Build executable JAR (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/build-jar-v30.ps1
+        run: ./scripts/build-jar-v31.ps1
 
   release:
     name: Package and Publish Release
@@ -72,11 +73,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Build release JAR (SmartVaultV3Window)
+      - name: Build release JAR (SmartVaultV31Window)
         shell: bash
         run: |
-          chmod +x scripts/build-jar-v30.sh
-          ./scripts/build-jar-v30.sh "${GITHUB_REF_NAME}"
+          chmod +x scripts/build-jar-v31.sh
+          ./scripts/build-jar-v31.sh "${GITHUB_REF_NAME}"
 
       - name: Attach JAR to GitHub Release
         uses: softprops/action-gh-release@v2
