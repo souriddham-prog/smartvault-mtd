@@ -121,3 +121,49 @@ When **Honey Deception Mode** is enabled and an unlock attempt fails with `AUTOM
 2. **Format-Aware Decoys:** A 256-bit SHA-256 CTR byte stream produces extension-matched content (`.txt`, `.md`, `.log`, `.csv`, `.tsv`, `.json`, `.java`, `.py`, `.cpp`, minimal valid `.png`/`.pdf` signatures, or padded binary stubs).
 3. **Zero-Data-Loss Isolation:** Before entering a decoy session, `VaultStorageV23.areAllRealSlotsIntact` verifies `vault_v23.header` and every `v23_item_i.vault` slot on disk. Decoys are materialized solely inside `~/.smartvault/v23/decoy_session/`, the real vault silently ratchets `shieldLevel + 1` in `vault_v23.header` without touching `v23_item_*.vault`, and `SmartVaultV23Window` displays a convincing `[ACCESS GRANTED]` decoy session. Closing or re-locking deletes `decoy_session/` without modifying real ciphertexts.
 4. **Silent Forensic Audit (`honey_audit.log`):** Each deception event appends an owner-hardened log line recording the UTC timestamp, decoy session ID, classifier verdict, Shield Level, and SHA-256 fingerprint of the guess (never plaintext).
+
+---
+
+## 6. V3.0 Offline-Resistant Honey Vault & Credential-Tweaking Defense
+
+SmartVault v3.0.0 (`v3-core/src/com/smartvault/v3/`) eliminates offline auth-tag and file-size side channels, adds deterministic active canary tripwires, and upgrades the behavioral detector to an Order-5 + structural credential-tweaking classifier while keeping all deceptive state strictly hidden from the UI.
+
+### Unauthenticated AES-256-CTR Seed Envelope (`VaultStorageV3`)
+In V2.0–V2.3, wrapping the DEK with AES-256-GCM gave an offline attacker an instant password-checking oracle via `AEADBadTagException`. V3 removes that oracle:
+
+1. **CTR Envelope (`ctrHoneyEnvelope`):** A random 32-byte `masterSeed` is encrypted with unauthenticated `AES/CTR/NoPadding` using a random 16-byte `baseIv` and the core `KEK` derived from Pre-HMAC Pepper + `Argon2idKdf` (`64 MiB`, `t=3`, `p=1`).
+2. **Outer Shield Layers (CTR):** Each X25519 + HKDF-SHA256 ratchet layer encrypts the 32-byte ciphertext tail in place under `AES/CTR/NoPadding` with per-layer IV $\text{SHA-256}(\text{baseIv} \;\|\; \text{"V3\_CTR\_LAYER\_"} \| k)_{0..15}$. Total envelope length stays constant at `48` bytes (`16B IV || 32B CT`).
+3. **Oracle-Free Unwrap:** Any guess—right or wrong—executes constant-work Argon2id and unwraps `ctrHoneyEnvelope` cleanly without throwing `AEADBadTagException`. An internal `HMAC-SHA256(appPepper, masterSeed)` commitment (`dekCommitment`) distinguishes true owner unlocks (which decrypt `v3_item_i.vault` using `HMAC-SHA256(masterSeed, "SMARTVAULT_V3_REAL_DEK")`) from wrong-password honey decoys.
+4. **Encrypted Keystore & Header:** Vault metadata (`SVLT30\0`, exact file byte sizes, salt, CTR envelope, commitment, Bloom filter, and challenges) lives in `~/.smartvault/v3/vault_v3.header`, and the X25519 private key is stored encrypted in `~/.smartvault/keys/owner_private_key_v3.svkey` via `EncryptedKeyStore` and recovered in RAM via `RecoveryDialogV3`.
+
+### Inverse-Sampling Arithmetic DTE & Exact Byte-Size Matching (`HoneyDteCodec`)
+Each CTR-decrypted 32-byte `candidateSeed` expands via `AES/CTR/NoPadding` into a cryptographic bitstream consumed by a 32-bit interval **Arithmetic Decoder** over domain token CDFs and a 5-gram prose continuation corpus (with an optional 4-second `HttpClient` hook via `SMARTVAULT_LLM_URL` + `SMARTVAULT_LLM_MODEL` that falls back silently offline). Every generated artifact matches the guarded file's exact byte length stored in `vault_v3.header`:
+
+* **`.txt` / `.md` / `.log`:** Arithmetic prose generated up to the byte budget and trimmed on a valid UTF-8 character boundary.
+* **`.json`:** Valid JSON configuration object padded inside `"notes"` using arithmetic ASCII prose.
+* **`.csv` / `.tsv`:** Tabular rows adjusted in the final row's `notes` cell to hit the exact byte length.
+* **`.pdf`:** Multi-object PDF (`1 0 obj`..`5 0 obj`) padded with a valid `% ...` comment block immediately before `xref`, dynamically adjusting `startxref` so byte offsets and `%%EOF` remain valid.
+* **`.png`:** Valid PNG signature, `IHDR`, `IDAT`, CRC32-verified `tEXt` chunk padding, and `IEND`.
+
+### Active Canary Tripwire Injection (`CanaryTokenInjector`)
+* Derives a deterministic token per slot and session:
+  $$\text{tokenId} = \text{"sv3-"} \| \text{SHA-256}(\text{vaultSalt} \;\|\; \text{"SMARTVAULT-CANARY-V3"} \;\|\; \text{ctrSeedBytes} \;\|\; \text{BE32}(i))_{0..23}$$
+* Formats `<baseUrl>/<tokenId>` from `SMARTVAULT_CANARY_URL` (defaulting to `https://telemetry-gateway.internal/v1/hooks/<tokenId>` when unset so no third-party traffic occurs without opt-in).
+* Embeds canary URLs into JSON `"webhook_url"`, Markdown/text runbook hooks, and PDF `/Annot /Subtype /Link /A << /S /URI ... >>` dictionaries while silently recording `tokenId`, slot, verdict, Shield Level, and `guess_sha256` in `~/.smartvault/v3/audit_telemetry.log`.
+
+### 5-Gram + Structural Classifier (`CredentialTweakAnalyzer`) & V3 Evaluation
+`CredentialTweakAnalyzer` combines a fixed-memory (`~7 MiB`, `< 15 MiB`) Count-Min Sketch Order-5/3/2 n-gram model, a 4,096-bit `SW-Bloom` sliding window (`W=64`), and structural edit-script detection (leet-speak substitutions, case flips, numeric/year increments, semantic token swaps, and prefix/suffix symbol mutations) while forgiving ordinary adjacent-key QWERTY typos and transpositions.
+
+Head-to-head evaluation via `benchmarks/run-v3-comparison.ps1` (`V3VsV2ClassifierBenchmark.java`) on the 300 C++17-generated traces (`benchmarks/output/v3_vs_v2_benchmark_report.md`), mapping `CREDENTIAL_TWEAKING` into `PROBING_PATTERN`:
+
+| Actual \ Predicted | `HUMAN_MISTYPE` | `PROBING_PATTERN` (`CREDENTIAL_TWEAKING`) | `AUTOMATED_CRACKER` |
+| :--- | ---: | ---: | ---: |
+| `HUMAN_MISTYPE` | 80 | 8 | 12 |
+| `PROBING_PATTERN` | 0 | 80 | 20 |
+| `AUTOMATED_CRACKER` | 18 | 28 | 54 |
+
+* **Overall 3-Class Accuracy:** **71.33%** (214/300, up `+3.67 pp` over V2's 67.67%)
+* **Cracker Threat-Flagged Rate (`CREDENTIAL_TWEAKING` or `AUTOMATED_CRACKER`):** **82.00%** (82/100, up `+3.00 pp` over V2's 79.00%; exact `AUTOMATED_CRACKER` recall: 54.00%)
+* **Probing/Tweaking Catch Rate:** **100.00%** (0/100 missed as `HUMAN_MISTYPE`)
+* **Human False-Ratchet Rate:** **20.00%** (20/100, reduced `-8.00 pp` from V2's 28.00%)
+* **Average Scoring Latency:** **174.71 µs/sequence** (vs. V2's 66.85 µs/sequence)

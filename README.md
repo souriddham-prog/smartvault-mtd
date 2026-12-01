@@ -13,14 +13,12 @@
 
 ## Key Capabilities
 
-* **Cross-Platform & Zero Dependencies:** Runs natively on Windows, macOS, and Linux on standard **JDK 17+ LTS** using `javax.crypto`, `java.security` (X25519), and Swing. Automatically applies `600` (`rw-------`) POSIX permissions on Linux/macOS and owner-only ACL permissions (`AclFileAttributeView`) on Windows.
-* **Envelope + Onion Encryption:** Files are encrypted once with a random 256-bit AES-GCM Data Encryption Key (DEK). The DEK is wrapped by a hardened Key Encryption Key (KEK) and dynamically re-wrapped with outer shield layers without re-encrypting the underlying files.
-* **Zero-Plaintext Proximity Detection:** The base password is never stored. At initialization, a keyed 256-bit HMAC-SHA256 positional bigram Bloom filter is built to compute Sørensen–Dice similarity against incoming guesses.
-* **Encrypted Owner Keystore (`.svkey`) & Recovery (`RecoveryDialogV23` / `OwnerResolverV2`):** In V2.3, the owner's X25519 private key is never saved in plaintext—it is encrypted at rest (`owner_private_key_v23.svkey`) via AES-256-GCM + Argon2id (`64 MiB`, `t=3`) under a separate Recovery Passphrase, decrypted strictly in RAM inside `RecoveryDialogV23` (opening directly inside `~/.smartvault/keys/`).
-* **Honey Encryption Decoy Mode (V2.3):** When automated cracking or high-risk probing is detected, a deterministic Distribution-Transforming Encoder (`HoneyVaultEngine`) materializes format-aware plausible decoys (`.txt`, `.csv`, `.json`, `.java`/`.py`/`.cpp`, and binary headers) inside `decoy_session/` and logs a hashed forensic trace to `honey_audit.log` without touching real `.vault` ciphertexts.
-* **Behavioral Sequence Classification (V2+):** Combines Laplace-smoothed Order-2 Markov log-likelihoods, descending probability monotonicity, and Levenshtein edit distance to distinguish benign human typos from probability-ordered automated crackers (Markov/PCFG generators).
-* **Crash-Safe Atomic Storage & Auto Re-Lock (V2.1+):** Encrypted `.vault` slots and headers are written via `.tmp` staging and atomic moves, and closing the window while unlocked automatically re-encrypts files and wipes the DEK from memory.
-* **Cryptographic Hard Lockout:** After 5 failed attempts (when Honey Deception is off or non-flagged), the wrapped DEK is zeroed out in both RAM and disk storage.
+* **Cross-Platform & Zero Dependencies:** Runs natively on Windows, macOS, and Linux on standard **JDK 17+ LTS** using `javax.crypto`, `java.security` (X25519), `java.net.http`, and Swing. Automatically applies `600` (`rw-------`) POSIX permissions on Linux/macOS and owner-only ACL permissions (`AclFileAttributeView`) on Windows.
+* **Offline-Resistant Honey Encryption (V3.0):** Replaces GCM key wrapping with an unauthenticated **AES-256-CTR** seed envelope (zero `AEADBadTagException` offline oracle) feeding a pure-Java **5-gram inverse-sampling Arithmetic DTE** (`HoneyDteCodec`, with optional local LLM hook via `SMARTVAULT_LLM_URL`) and **exact byte-size matching** across `.txt`, `.json`, `.csv`, `.pdf`, and `.png`.
+* **Active Canary Tripwires (V3.0):** Deterministically derives per-session canary tokens (`CanaryTokenInjector`) embedded into `.json`, `.md`/`.txt`, and PDF `/Annot /Link /URI` artifacts (`SMARTVAULT_CANARY_URL` opt-in) with silent hashed telemetry in `audit_telemetry.log`.
+* **Encrypted Owner Keystore (`.svkey`) & Recovery (`RecoveryDialogV3` / `RecoveryDialogV23`):** Owner X25519 private keys are encrypted at rest via AES-256-GCM + Argon2id (`64 MiB`, `t=3`) under a separate Recovery Passphrase and decrypted strictly in RAM inside `~/.smartvault/keys/`.
+* **5-Gram + Structural Credential-Tweaking Detector (`CredentialTweakAnalyzer`, V3.0):** Pairs a `< 10 MiB` Count-Min Sketch Order-5/3/2 model and Sliding-Window Bloom Filter (`SW-Bloom`) with structural edit-script detection (leet-speak, case flips, year increments, semantic swaps, symbol mutations) while forgiving ordinary QWERTY typos.
+* **Stealth UI & Crash-Safe Atomic Storage:** Zero visible Honey/Decoy/Canary UI indicators, atomic `.tmp` + `ATOMIC_MOVE` writes, Auto Re-Lock on window close, and read-only deceptive sessions that never overwrite real `.vault` slots.
 
 ---
 
@@ -59,19 +57,18 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 
 ---
 
-## Evolution: V1 Prototype vs. V2 Core vs. V2.1 vs. V2.2 vs. V2.3 Release
+## Evolution: V1 Prototype through V3.0 Release
 
-| Dimension | V1 (`v1-prototype`) | V2 (`v2.0.0`) | V2.1 (`v2.1.0`) | V2.2 (`v2.2.0`) | V2.3 (`v2.3.0` Latest) |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Distribution & CI** | Manual `javac` compilation | Manual `javac` compilation | Executable JAR (`SmartVault-v2.1.0.jar`) + cross-platform CI | Executable JAR (`SmartVault-v2.2.0.jar`) + RFC 9106 & C++17 benchmarks | Executable JAR (`SmartVault-v2.3.0.jar`) + `V23SecuritySelfTest` & `Argon2idSelfTest` CI |
-| **Protected Scope** | Single file (`secret.vault`) | Multi-file vault (`v2_item_i.vault` fixed at init) | Live multi-file manager (Add/Remove + slot compaction) | Live multi-file manager (`~/.smartvault/v22/vault_v22.header`) | Live multi-file manager (`~/.smartvault/v23/vault_v23.header`) + decoy isolation |
-| **Crash Safety & OS Hardening** | Direct file writes | Direct file writes | Atomic `.tmp` + `ATOMIC_MOVE`; POSIX `600` | Atomic `.tmp` + `ATOMIC_MOVE`; POSIX `600` | Atomic `.tmp` + `ATOMIC_MOVE`; **POSIX `600` & Windows `AclFileAttributeView`** |
-| **Owner Keystore** | Plaintext `.txt` | Plaintext `.txt` | Plaintext `.txt` | Plaintext `.txt` (`owner_private_key_v22.txt`) | **Encrypted `.svkey`** (`SVKEY23` AES-256-GCM + Argon2id `64 MiB, t=3`, separate Recovery Passphrase) |
-| **Owner Recovery** | Single-file CLI (`OwnerResolver`) | Multi-file CLI (`OwnerResolverV2`) | GUI `RecoveryDialog` + `OwnerResolverV2` CLI | GUI `RecoveryDialog` + `OwnerResolverV2` CLI | **Upgraded `RecoveryDialogV23`** (opens `~/.smartvault/keys/`, decrypts `.svkey` strictly in RAM) + `OwnerResolverV2` |
-| **Deceptive Defense** | None | None | None | None | **Honey Encryption Decoy Mode** (deterministic DTE decoys + silent `honey_audit.log`, real `.vault` intact) |
-| **Core KDF** | PBKDF2-HMAC-SHA256 (65,536 iters) | PBKDF2-HMAC-SHA256 (600,000 iters) | PBKDF2-HMAC-SHA256 (600,000 iters) | Pure-Java RFC 9106 **Argon2id** (**64 MiB, t=3**) | Pure-Java RFC 9106 **Argon2id** (**64 MiB, t=3**) + Pre-HMAC Pepper |
-| **Timing Side-Channel** | Fast-fail on short/mismatch | Constant-work KDF | Constant-work KDF | Constant-work Argon2id | Constant-work Argon2id |
-| **Outer Shield & Classifier** | PBKDF2 layers; basic Markov | HKDF-SHA256 + 3-class Markov AI | HKDF-SHA256 + 3-class Markov AI | HKDF-SHA256 + 3-class AI + C++17 benchmarks | HKDF-SHA256 + 3-class AI + Honey Decoy escalation |
+| Dimension | V1 (`v1-prototype`) | V2 (`v2.0.0`) | V2.1 (`v2.1.0`) | V2.2 (`v2.2.0`) | V2.3 (`v2.3.0`) | V3.0 (`v3.0.0` Latest) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Distribution & CI** | Manual `javac` | Manual `javac` | `SmartVault-v2.1.0.jar` + CI | `SmartVault-v2.2.0.jar` + C++17 benchmarks | `SmartVault-v2.3.0.jar` + `V23SecuritySelfTest` | `SmartVault-v3.0.0.jar` (`v2-core` + `v3-core`) + `V30SecuritySelfTest` |
+| **Protected Scope** | Single file | Multi-file (fixed) | Live manager (Add/Remove + compaction) | `~/.smartvault/v22/vault_v22.header` | `~/.smartvault/v23/vault_v23.header` | `~/.smartvault/v3/vault_v3.header` + exact file byte sizes |
+| **Crash Safety & OS Hardening** | Direct writes | Direct writes | Atomic `.tmp` + POSIX `600` | Atomic `.tmp` + POSIX `600` | Atomic `.tmp` + POSIX `600` & Windows ACL | Atomic `.tmp` + POSIX `600` & Windows `AclFileAttributeView` |
+| **Owner Keystore & Recovery** | Plaintext `.txt` / CLI | Plaintext `.txt` / CLI | Plaintext `.txt` / `RecoveryDialog` | Plaintext `.txt` / `RecoveryDialog` | Encrypted `.svkey` / `RecoveryDialogV23` | Encrypted `.svkey` (`owner_private_key_v3.svkey`) / `RecoveryDialogV3` |
+| **Offline Oracle & Size Side-Channel** | GCM auth-tag oracle | GCM auth-tag oracle | GCM auth-tag oracle | GCM auth-tag oracle | GCM auth-tag oracle | **Offline-Resistant Honey Encryption:** unauthenticated **AES-256-CTR** + **5-gram Arithmetic DTE** (optional `SMARTVAULT_LLM_URL`) + **exact byte-size matching** (`.txt`, `.json`, `.csv`, `.pdf`, `.png`) |
+| **Active Intrusion Deception** | None | None | None | None | Static DTE decoys (`honey_audit.log`) | **Active Canary Tripwires** (`SMARTVAULT_CANARY_URL` opt-in, silent `audit_telemetry.log`) + **Stealth UI** (no visible Honey/Decoy/Canary indicators; read-only session protecting real `.vault` slots) |
+| **Core KDF & Timing** | PBKDF2-65k | PBKDF2-600k (constant-work) | PBKDF2-600k (constant-work) | RFC 9106 **Argon2id** (`64 MiB, t=3`) | Argon2id (`64 MiB, t=3`) + Pepper | Argon2id (`64 MiB, t=3`) + Pre-HMAC Pepper (constant-work) |
+| **Behavioral Classifier** | Basic Markov | 3-class Markov AI | 3-class Markov AI | 3-class AI + C++17 sim | 3-class AI + Honey trigger | **5-Gram + Structural Credential-Tweaking Detector** (`CredentialTweakAnalyzer` + `SW-Bloom`, leet/case/year/semantic edit scripts) |
 
 ---
 
@@ -79,71 +76,74 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 
 ### Prerequisites
 * **JDK 17 or newer** (`java -version` / `javac -version`). No Maven, Gradle, or external JARs required.
-* *(Optional)* Place a password wordlist (e.g., `rockyou.txt` renamed to `passwords.txt`) in `~/.smartvault/datasets/` (or set `SMARTVAULT_DATASETS`). If absent, SmartVault generates a starter wordlist automatically and caches the compiled Markov model.
+* *(Optional)* Place a password wordlist (e.g., `rockyou.txt` renamed to `passwords.txt`) in `~/.smartvault/datasets/` (or set `SMARTVAULT_DATASETS`). If absent, SmartVault generates a starter wordlist automatically.
 
-### Option 1: Download & Run the Executable JAR (`SmartVault-v2.3.0.jar`)
+### Option 1: Download & Run the Executable JAR (`SmartVault-v3.0.0.jar`)
 
-1. Download `SmartVault-v2.3.0.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
+1. Download `SmartVault-v3.0.0.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
 2. *(Optional)* Supply an external pepper via `SMARTVAULT_PEPPER`, then launch the desktop app:
 
 ```bash
-java -jar SmartVault-v2.3.0.jar
+java -jar SmartVault-v3.0.0.jar
 ```
 
 ### Option 2: Build the JAR from Source
 
 **macOS / Linux:**
 ```bash
-chmod +x scripts/build-jar-v23.sh
-./scripts/build-jar-v23.sh
+chmod +x scripts/build-jar-v30.sh
+./scripts/build-jar-v30.sh
 
 # Optional: supply an external pepper via environment variable
 export SMARTVAULT_PEPPER="replace-with-high-entropy-secret"
 
-# Launch the packaged V2.3.0 Vault GUI
-java -jar dist/SmartVault-v2.3.0.jar
+# Launch the packaged V3.0.0 Vault GUI
+java -jar dist/SmartVault-v3.0.0.jar
 
-# Optional: Run the RFC 9106 Argon2id and V2.3 Security self-tests
+# Optional: Run the RFC 9106 Argon2id, V2.3, and V3.0 Security self-tests
 java -cp out com.smartvault.v2.Argon2idSelfTest
 java -cp out com.smartvault.v2.V23SecuritySelfTest
-
-# Optional: Run the standalone V2 Offline Owner Resolver CLI whenever Shield Level > 0
-java -cp out com.smartvault.v2.OwnerResolverV2 ~/.smartvault/v23/vault_v23.header
+java -cp out com.smartvault.v3.V30SecuritySelfTest
 ```
 
 **Windows (PowerShell):**
 ```powershell
-.\scripts\build-jar-v23.ps1
+.\scripts\build-jar-v30.ps1
 
 # Optional: supply an external pepper via environment variable
 $env:SMARTVAULT_PEPPER = "replace-with-high-entropy-secret"
 
-# Launch the packaged V2.3.0 Vault GUI
-java -jar dist\SmartVault-v2.3.0.jar
+# Launch the packaged V3.0.0 Vault GUI
+java -jar dist\SmartVault-v3.0.0.jar
 
-# Optional: Run the RFC 9106 Argon2id and V2.3 Security self-tests
+# Optional: Run the RFC 9106 Argon2id, V2.3, and V3.0 Security self-tests
 java -cp out com.smartvault.v2.Argon2idSelfTest
 java -cp out com.smartvault.v2.V23SecuritySelfTest
-
-# Optional: Run the standalone V2 Offline Owner Resolver CLI whenever Shield Level > 0
-java -cp out com.smartvault.v2.OwnerResolverV2 "$env:USERPROFILE\.smartvault\v23\vault_v23.header"
+java -cp out com.smartvault.v3.V30SecuritySelfTest
 ```
 
-### Compile & Run V1 (Historical Prototype)
+### Compile & Run V1 / V2 (Historical & Legacy CLI)
 
 ```bash
+# V1 Prototype
 javac -d out v1-prototype/src/com/smartvault/v1/*.java
 java -cp out com.smartvault.v1.SmartVaultWindow
 java -cp out com.smartvault.v1.OwnerResolver
+
+# V2 Offline Owner Resolver CLI (compatible with V2.0–V2.2 headers)
+java -cp out com.smartvault.v2.OwnerResolverV2 ~/.smartvault/v22/vault_v22.header
 ```
 
 ### Configuration via Environment Variables
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `SMARTVAULT_HOME` | `~/.smartvault` | Root directory for vault headers, encrypted slots, and key backups |
+| `SMARTVAULT_HOME` | `~/.smartvault` | Root directory for vault headers, encrypted slots, and `.svkey` key backups |
 | `SMARTVAULT_DATASETS` | `$SMARTVAULT_HOME/datasets` | Directory containing `passwords.txt` and compiled `.bin` caches |
-| `SMARTVAULT_PEPPER` | `~/.smartvault_v2.pepper` | External application pepper mixed before PBKDF2-600k in V2 |
+| `SMARTVAULT_PEPPER` | `~/.smartvault_v3.pepper` | External application pepper mixed before Argon2id / PBKDF2 |
+| `SMARTVAULT_CANARY_URL` | `https://telemetry-gateway.internal/v1/hooks` | Optional owner-configured base URL for V3.0 canary tripwires |
+| `SMARTVAULT_LLM_URL` | *(Unset / Offline)* | Optional local OpenAI-compatible endpoint (e.g., Ollama/Jan) for DTE prose |
+| `SMARTVAULT_LLM_MODEL` | *(Unset / Offline)* | Model name used when `SMARTVAULT_LLM_URL` is configured |
 
 ### Demo Walkthrough
 1. **Initialize:** Launch `SmartVaultV2Window`, choose one or more files, and set a base password. Plaintext files are encrypted into `~/.smartvault/v2/` and removed from disk.
@@ -155,21 +155,39 @@ java -cp out com.smartvault.v1.OwnerResolver
 
 ## Benchmarks & Empirical Evaluation
 
-SmartVault v2.2.0 includes a standalone **C++17 Attacker & Memory-Hardness Simulator** (`benchmarks/cpp-attacker-sim/attacker_sim.cpp`) and JVM classifier evaluator (`benchmarks/java-eval/ClassifierBenchmark.java`):
+SmartVault includes a standalone **C++17 Attacker & Memory-Hardness Simulator** (`benchmarks/cpp-attacker-sim/attacker_sim.cpp`) and JVM classifier evaluators (`ClassifierBenchmark.java` and `V3VsV2ClassifierBenchmark.java`):
 
 * **Memory-Hardness (4-thread C++17):** Compute-only SHA-256 (1,000 rounds/guess, `< 0.1 MiB` RAM) runs at **5,333.33 guesses/sec** vs. **19.12 guesses/sec** for Argon2-style 64 MiB/thread (**256.0 MiB** peak RAM) — a **278.9x slowdown**.
-* **Behavioral Classifier (300 traces, JVM):** **158.44 µs/sequence** average latency, **67.67%** overall 3-class accuracy, **79.00%** cracker threat-flagged rate (**70.00%** exact `AUTOMATED_CRACKER` recall), and **28.00%** human false-ratchet rate on short sequences.
 
-See [`docs/architecture.md`](docs/architecture.md) for the full 3x3 confusion matrix and analysis. To reproduce locally (requires JDK 17+ and `g++` or `clang++` with C++17 support):
+### V3 vs. V2 Classifier Head-to-Head (300 Traces, JVM)
+
+| Metric | V2 (`MarkovSequenceAnalyzer`) | V3 (`CredentialTweakAnalyzer`) | Delta |
+| :--- | ---: | ---: | ---: |
+| **Overall 3-Class Accuracy** | 67.67% | **71.33%** | **+3.67 pp** |
+| **Cracker Threat-Flagged Rate** | 79.00% | **82.00%** | **+3.00 pp** |
+| **Probing / Tweaking Catch Rate** | 81.00% (19/100 missed as human) | **100.00%** (0/100 missed as human) | **+19.00 pp** |
+| **Human False-Ratchet Rate** | 28.00% | **20.00%** | **-8.00 pp** |
+| **Average Scoring Latency** | 66.85 µs/seq | 174.71 µs/seq | +107.86 µs |
+
+See [`docs/architecture.md`](docs/architecture.md) for the full V3 3x3 confusion matrix and architectural details. To reproduce locally (requires JDK 17+ and `g++` or `clang++` with C++17 support):
 
 **macOS / Linux:**
 ```bash
+# Head-to-head V3 vs. V2 classifier comparison
+chmod +x benchmarks/run-v3-comparison.sh
+./benchmarks/run-v3-comparison.sh
+
+# Full C++17 memory-hardness + V2 classifier benchmark
 chmod +x benchmarks/run-benchmark.sh
 ./benchmarks/run-benchmark.sh
 ```
 
 **Windows (PowerShell):**
 ```powershell
+# Head-to-head V3 vs. V2 classifier comparison
+.\benchmarks\run-v3-comparison.ps1
+
+# Full C++17 memory-hardness + V2 classifier benchmark
 .\benchmarks\run-benchmark.ps1
 ```
 
