@@ -220,3 +220,46 @@ To ensure local telemetry cannot be silently rewritten or trimmed after an intru
    $$\text{chainKey}_{i+1} = \text{SHA-256}(\text{"SV31-RATCHET"} \;\|\; \text{chainKey}_i)$$
    and prior key bytes are wiped in memory, preventing post-compromise forgery of historical MACs.
 4. **Hidden Integrity Verifier (`Ctrl+Shift+V`):** Inside `SmartVaultV31Window`, pressing `Ctrl+Shift+V` runs `ForwardSecureAuditLog.verifyChain(auditLogFile, header.auditGenesisHash)`, checking sequence continuity (`seq = 0..n-1`), genesis linkage, `prev` pointers, and SHA-256 entry hashes to report `INTACT` or `TAMPERED` (catching single-character edits or mid-chain line deletions) with zero visible deceptive terminology in regular UI labels or logs.
+
+---
+
+## 8. V3.2 Physical & Coercion Defense
+
+SmartVault v3.2.0 (`ShamirThresholdPepper.java`, `DuressVaultStorageV32.java`, `RecoveryDialogV32.java`, `SmartVaultV32Window.java`) eliminates single-disk pepper theft exposure and defends against physical coercion using $(2, 3)$ threshold cryptography and a fixed-size, plausibly deniable dual workspace.
+
+### $\mathrm{GF}(2^8)$ Shamir $(2, 3)$ Threshold Pepper (`ShamirThresholdPepper`)
+In V2.3–V3.1, an attacker who images the user's home directory obtains both the vault header and the local `.pepper` file. V3.2 splits a CSPRNG 32-byte pepper $P$ using Shamir $(k=2, n=3)$ secret sharing in $\mathrm{GF}(2^8)$ modulo the AES irreducible polynomial `0x11B` ($x^8 + x^4 + x^3 + x + 1$):
+
+1. **Per-Byte Linear Polynomial:** For each byte $j \in [0..31]$, draw random $a_{1,j} \in \mathrm{GF}(2^8)$ via `SecureRandom` and evaluate $f_j(x) = P[j] \oplus \text{gfMul}(a_{1,j}, x)$ at $x \in \{1, 2, 3\}$:
+   * **Share 1 (`x=1`):** Saved locally to `~/.smartvault/v32/pepper_share_1.svp` (`49` bytes: `"SV32SHP\0"` [8B] || `0x01` [1B] || $y_1$ [32B] || `SHA-256("SV32-SHARE-CHK" || 0x01 || y_1)[0..7]` [8B]) with POSIX `600` / Windows owner ACLs.
+   * **Share 2 (`x=2`):** Saved in the same `49`-byte checksummed `.svp` format to an owner-selected external device/path (path hint stored in `.share2_location.cfg`, defaulting to `~/.smartvault/v32/external_token_share_2.svp`).
+   * **Share 3 (`x=3`):** Returned once at arming as a Base32-encoded token (`SV32-S3-...`) carrying `35` raw bytes ($y_3$ [32B] || `SHA-256("SV32-S3-CHK" || 0x03 || y_3)[0..2]` [3B]).
+2. **Lagrange Interpolation at $x=0$ & Commitment Check:** Any two distinct shares $(x_1, y_1), (x_2, y_2)$ (`1+2`, `1+3`, or `2+3`) recover each byte via:
+   $$P[j] = \text{gfMul}\!\left(y_1[j],\; x_2 \cdot (x_1 \oplus x_2)^{-1}\right) \oplus \text{gfMul}\!\left(y_2[j],\; x_1 \cdot (x_1 \oplus x_2)^{-1}\right)$$
+   Verified against `header.pepperCommitment = SHA3-256(P)` via `MessageDigest.isEqual` before running `Argon2idKdf`. Single shares and single-byte corruptions fail share checksums and/or `SHA3-256` verification immediately; `P` and polynomial buffers are wiped in `finally`.
+
+### Plausibly Deniable Dual-Envelope Header Layout (`DuressVaultStorageV32`)
+Every V3.2 header (`~/.smartvault/v32/vault_v32.header`, magic `"SVLT32\0"`) maintains an exact **`16,928`-byte** size at `shieldLevel = 0`, indistinguishable whether an Alternate Workspace was armed or omitted:
+
+```text
+vault_v32.header ("SVLT32\0", 16,928 bytes fixed at shieldLevel = 0)
+├── Header Scalars & Cryptographic Anchors
+│   ├── shieldLevel (4B) | failedAttempts (4B) | hardLocked (1B)
+│   ├── vaultSalt (16B) | pepperCommitment (32B SHA3-256) | auditGenesisHash (32B)
+│   └── ownerPublicKeyBytes (44B X25519 X.509)
+├── Pair A & Pair B (CSPRNG-Randomized Placement; 8,348 bytes per pair)
+│   ├── envelopeA/B (96B)  = baseIv[16B] || AES-CTR_{KEK_0}(seed[32B] || manifestKey[32B] || envNonce[16B])
+│   ├── commitA/B   (32B)  = HMAC-SHA256(P, "SV32-WS-COMMIT" || seed || envNonce)
+│   └── manifestA/B (8208B)= manIv[16B] || AES-CTR_{manifestKey}(padded SV32MAN\0 || role || slots...)
+└── Bloom Filter & Challenge List
+    ├── bloomHmacKey (32B) | fixed-width passwordBloomFilter (32B padded)
+    └── challengePubKeys (0 at arming; 44B X25519 per active shield ratchet)
+```
+
+* **Zero Single-vs-Dual Distinguishers:** If no Alternate password is provided at arming, its 96-byte envelope, 32-byte commitment, and 8,208-byte manifest are filled with CSPRNG bytes. Both envelopes sit under randomized Pair A / Pair B placement, and encrypted slots are named `~/.smartvault/v32/v32_slot_<16-hex>.vault` using `KeyCommittingAead` (`"SV31SLOT"`), hiding file counts and workspace ownership on disk.
+* **Shared X25519 Shield Peel & Recovery (`RecoveryDialogV32`):** `ratchetCtrShieldLayer` wraps both 96-byte envelopes jointly using `V32_CTR_LAYER_i`. Upon valid unlock at `shieldLevel > 0`, `completeRealUnlock` peels the shared X25519 CTR layers off *both* `envelopeA` and `envelopeB` before resetting `shieldLevel = 0`, keeping the dormant workspace unlockable. `RecoveryDialogV32` explicitly enables hidden files (`setFileHidingEnabled(false)`) with `*.svkey` filters inside `~/.smartvault/keys/` to recover shift suffixes from `owner_private_key_v32.svkey`.
+
+### Unlock Routing & Silent `COERCION_ACCESS` Audit Flow
+1. **Primary Workspace:** Unwraps primary `KeyCommittingAead` slots, restores files to disk with full read/write access (Add Files, Remove Selected, Change Password, Re-Lock, Auto Re-Lock), and cleans `session_files/`.
+2. **Alternate Workspace (Coercion Defense):** Unwraps secondary `KeyCommittingAead` files with **full read/write access** and zero visual differences in badges or UI logs (no `"Honey"`, `"Decoy"`, `"Canary"`, or `"Duress"` text). Silently derives `tokenId` via `CanaryTokenInjector`, appends `verdict=COERCION_ACCESS` into `ForwardSecureAuditLog` (`~/.smartvault/v32/audit_chain.log`), and—when `SMARTVAULT_CANARY_URL` is configured—also records `audit_telemetry.log` and dispatches an async non-blocking 2-second HTTP GET webhook ping.
+3. **Wrong Password Fallback:** Evaluates both 96-byte envelopes without throwing `AEADBadTagException` and falls back to exact-size `HoneyDteCodec` + `CanaryTokenInjector` decoys inside `~/.smartvault/v32/session_files/` while verifying audit chain integrity via `Ctrl+Shift+V`.
