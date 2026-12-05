@@ -288,3 +288,34 @@ The zero-dependency C++20 suite in `benchmarks/cpp-attacker-sim/` uses `crypto_p
 * **Shamir single-share resistance:** The suite made **1,000,000 guesses** for a reconstructed pepper from a single share and observed **0 matches** at approximately **1.817 million guesses/sec**.
 * **Dual-envelope and CTR oracles:** 100,000 wrong-password trials for each model produced **0 decryption exceptions** for both single and dual headers, with observed byte entropy above 7.98 bits/byte and chi-square results within the report's 255-degree-of-freedom model.
 * **Locked-RAM memory hygiene:** Across 1,000 trials, `VirtualLock`/`mlock` plus `SecureBuffer<32>` reported **1,000/1,000 pages locked** and **0 residual RAM matches**. The baseline reported 0/1,000 locked pages and all 1,000 residual matches. This result confirms the memory-scrubbing mechanism in the evaluation; it does not make the host or the OS physically uncompromised.
+
+---
+
+## 10. V3.3.1 Hardening Release (2026-12-05)
+
+SmartVault v3.3.1 is a separate hardening release stored under `~/.smartvault/v331/`; it does not claim or perform migration into the V3.2 or V3.3 workspace formats.
+
+### External Share, Atomic Initialization, and State
+* **Enforced External Share 2:** V3.3.1 initialization requires Share 2 to be placed on external storage; Share 2 is not accepted merely as a convenience copy inside the normal local workspace.
+* **Crash-Safe Atomic Initialization:** Header, share, owner, and state artifacts are created with atomic sibling-temporary writes and overwrite protection, preserving an existing workspace instead of silently replacing initialized state after partial setup.
+* **Persistent Attempt Accounting:** Failed attempts and hard-lock state are retained in the V3.3.1 workspace rather than being reconstructed as transient UI state.
+* **X25519 Ratcheting and Recovery:** The V3.3.1 release wires X25519 challenge ratcheting and owner recovery to persistent shield and recovery state.
+
+### Pepper-Bound Manifest and Path-Bound Slots
+The reconstructed Shamir pepper continues to protect the V3.3 pepper-bound Bloom AEAD. V3.3.1 additionally derives integrity material for the encrypted manifest and binds slot encryption to the full protected path:
+
+$$M_{\text{manifest}}=\text{HMAC-SHA256}(P,\;\text{"V331-MANIFEST-MAC"}\;\|\;\text{canonical manifest bytes})$$
+$$\text{AAD}_{\text{slot}}=\text{"V331-SLOT-AAD"}\;\|\;\text{canonical slot path}\;\|\;\text{slot index}$$
+
+The manifest MAC is verified before state or file metadata is trusted. AES-GCM slot AAD is bound to the canonical slot path, preventing an encrypted slot blob from being accepted as-is at a substituted path or slot index. This complements, rather than replaces, the V3.3 pepper-bound Bloom blob and the existing X25519/CTR ratchet protections.
+
+### Owner-Verifiable Forward-Secure Audit Evidence
+`ForwardSecureAuditLogV331` maintains an append-only, hash-linked audit chain with forward-ratcheted HMAC keys in the V3.3.1 workspace. Owners can verify chain continuity and detect rewritten or deleted historical entries; newly recorded events inherit the verifier state without exposing plaintext passwords or guessing candidates.
+
+### C++20 v3.3.1 Empirical Summary
+The zero-dependency C++20 suite in `benchmarks/cpp-attacker-sim/` validates the hardening against the recorded results in `benchmarks/output/cpp_v331_eval_report.md`:
+
+* **Offline Bloom filtering:** A 500,000-candidate dictionary gave v3.2 public-filter throughput of 122,050 guesses/sec with one matching bucket and **99.9998% candidate reduction**. The v3.3.1 60-byte AEAD blob without pepper left **0 testable candidates and 0% reduction**.
+* **Shamir single-share guessing:** 1,000,000 guesses produced **0 matches** at **1,651,280 guesses/sec**.
+* **Structured header CTR sanity:** The 16,874-byte single and dual workspace models had measured byte entropy of 7.99102 and 7.99075 bits/byte, chi-square values of 209.03141 and 214.34135 (255 df), 100,000 CTR guesses per model, and **0 authentication exceptions**. This is a sanity result, not a formal indistinguishability proof.
+* **Locked-RAM forensic check:** `SecureBuffer<32>` with `VirtualLock`/`mlock` reported 1,000/1,000 locked buffers and **0 residual matches** across 1,000 trials. The baseline reported 0/1,000 locked buffers and 1,000 residual matches. The report explicitly limits this to the dedicated locked test arena, not process-wide memory erasure.

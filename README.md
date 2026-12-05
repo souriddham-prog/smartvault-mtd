@@ -65,18 +65,18 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 
 ---
 
-## Evolution: V1 Prototype through V3.3 Release
+## Evolution: V1 Prototype through V3.3.1 Release
 
-| Dimension | V1 (`v1-prototype`) | V2 (`v2.0.0`) | V2.1 (`v2.1.0`) | V2.2 (`v2.2.0`) | V2.3 (`v2.3.0`) | V3.0 (`v3.0.0`) | V3.1 (`v3.1.0`) | V3.2 (`v3.2.0`) | V3.3 (`v3.3.0` Latest) |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Distribution & CI** | Manual `javac` | Manual `javac` | `SmartVault-v2.1.0.jar` + CI | `SmartVault-v2.2.0.jar` + C++17 benchmarks | `SmartVault-v2.3.0.jar` + `V23SecuritySelfTest` | `SmartVault-v3.0.0.jar` (`v2-core` + `v3-core`) + `V30SecuritySelfTest` | `SmartVault-v3.1.0.jar` (`v2-core` + `v3-core`) + `V31SecuritySelfTest` | `SmartVault-v3.2.0.jar` (`v2-core` + `v3-core`) + `V32SecuritySelfTest` | `SmartVault-v3.3.0.jar` (`v2-core` + `v3-core`) + `V33SecuritySelfTest` + C++20 evaluation |
-| **Protected Scope** | Single file | Multi-file (fixed) | Live manager (Add/Remove + compaction) | `~/.smartvault/v22/vault_v22.header` | `~/.smartvault/v23/vault_v23.header` | `~/.smartvault/v3/vault_v3.header` + exact file byte sizes | **Honey-Encrypted Metadata Manifest:** Zero plaintext filenames/paths in `~/.smartvault/v31/vault_v31.header` (`>= 8192 B` AES-CTR block) | **Plausibly Deniable Dual-Seed Workspace:** Fixed-size `16,928`-byte `vault_v32.header` with indistinguishable envelopes | **Pepper-Bound AEAD Bloom Filter (`PepperedBloomFilter`):** No plaintext `(K_BF, B)`; fixed 60-byte AES-256-GCM blob and identical `16,874`-byte single/dual headers |
-| **Crash Safety & OS Hardening** | Direct writes | Direct writes | Atomic `.tmp` + POSIX `600` | Atomic `.tmp` + POSIX `600` | Atomic `.tmp` + POSIX `600` & Windows ACL | Atomic `.tmp` + POSIX `600` & Windows `AclFileAttributeView` | Atomic `.tmp` + POSIX `600` & Windows `AclFileAttributeView` | Atomic `.tmp` + POSIX `600` & Windows `AclFileAttributeView` (header, opaque slots, shares `.svp`, `.svkey`, audit key & log) | Locked-RAM `SecureBuffer<32>` with `VirtualLock`/`mlock` and scrubbing coverage |
-| **Owner Keystore & Recovery** | Plaintext `.txt` / CLI | Plaintext `.txt` / CLI | Plaintext `.txt` / `RecoveryDialog` | Plaintext `.txt` / `RecoveryDialog` | Encrypted `.svkey` / `RecoveryDialogV23` | Encrypted `.svkey` (`owner_private_key_v3.svkey`) / `RecoveryDialogV3` | Encrypted `.svkey` (`owner_private_key_v31.svkey`) / `RecoveryDialogV3` | **Upgraded `RecoveryDialogV32`:** Displays `.smartvault` and `*.svkey` files by default | Reconstructed pepper remains a recovery prerequisite; no plaintext Bloom material is stored |
-| **Offline Oracle & Size Side-Channel** | GCM auth-tag oracle | GCM auth-tag oracle | GCM auth-tag oracle | GCM auth-tag oracle | GCM auth-tag oracle | **Offline-Resistant Honey Encryption:** unauthenticated **AES-256-CTR** + exact-size DTE | **Key-Committing Slot AEAD:** domain-separated HMAC/HKDF subkeys + SHA3-256 commitments | **Dual CTR Environments:** 96-byte indistinguishable workspace envelopes | **Pepper-Bound 60-byte AEAD Blob:** 0% offline Bloom candidate reduction without pepper; v3.2 remains 99.9998% reducible |
-| **Active Intrusion Deception** | None | None | None | None | Static DTE decoys | Active Canary tripwires + Stealth UI | Forward-secure audit chain + Stealth UI | Coercion workspace, Canary, and forward-secure telemetry | Pepper-bound Bloom filtering plus C++20 adversarial and memory-forensics validation |
-| **Core KDF & Timing** | PBKDF2-65k | PBKDF2-600k | PBKDF2-600k | Argon2id (`64 MiB, t=3`) | Argon2id + Pepper | Argon2id + Pre-HMAC Pepper | Argon2id + Pre-HMAC Pepper | Shamir $(2,3)$ Threshold Pepper | Shamir pepper reconstructed first; HKDF derives `K_BF` and `K_enc`, then Argon2id-backed vault KDF |
-| **Behavioral Classifier** | Basic Markov | 3-class Markov AI | 3-class Markov AI | 3-class AI + C++17 sim | 3-class AI + Honey trigger | 5-Gram + structural tweak detector | 5-Gram + structural tweak detector | 5-Gram + structural tweak detector | 5-Gram classifier retained with hardened pepper-bound Bloom state; C++20 suite validates adversarial resistance |
+| Dimension | V1 (`v1-prototype`) | V2 (`v2.0.0`) | V2.1 (`v2.1.0`) | V2.2 (`v2.2.0`) | V2.3 (`v2.3.0`) | V3.0 (`v3.0.0`) | V3.1 (`v3.1.0`) | V3.2 (`v3.2.0`) | V3.3 (`v3.3.0`) | V3.3.1 (`v3.3.1` Hardening Release, 2026-12-05) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Distribution & CI** | Manual `javac` | Manual `javac` | `SmartVault-v2.1.0.jar` + CI | `SmartVault-v2.2.0.jar` + C++17 benchmarks | `SmartVault-v2.3.0.jar` + `V23SecuritySelfTest` | `SmartVault-v3.0.0.jar` + `V30SecuritySelfTest` | `SmartVault-v3.1.0.jar` + `V31SecuritySelfTest` | `SmartVault-v3.2.0.jar` + `V32SecuritySelfTest` | `SmartVault-v3.3.0.jar` + `V33SecuritySelfTest` + C++20 evaluation | `SmartVault-v3.3.1.jar` + `V331SecuritySelfTest` + corrected C++20 evaluation |
+| **Protected Scope** | Single file | Multi-file (fixed) | Live manager | `~/.smartvault/v22/vault_v22.header` | `~/.smartvault/v23/vault_v23.header` | `~/.smartvault/v3/vault_v3.header` | Zero-plaintext metadata in `~/.smartvault/v31/vault_v31.header` | Fixed dual-workspace `~/.smartvault/v32/vault_v32.header` | Pepper-bound 60-byte Bloom AEAD; identical 16,874-byte headers | **`~/.smartvault/v331/` hardening:** external Share 2 enforcement, pepper-bound manifest MAC, path-bound slot AAD, persistent attempt state, and X25519 ratchet/recovery |
+| **Crash Safety & OS Hardening** | Direct writes | Direct writes | Atomic `.tmp` | Atomic `.tmp` | Atomic `.tmp` + Windows ACL | Atomic `.tmp` + OS ACL | Atomic `.tmp` + OS ACL | Atomic `.tmp` + OS ACL | Locked-RAM scrubbing + C++20 probe | **Crash-safe atomic initialization** with overwrite protection for the V3.3.1 header, shares, and owner state |
+| **Owner Keystore & Recovery** | Plaintext `.txt` / CLI | Plaintext `.txt` / CLI | `RecoveryDialog` | `RecoveryDialog` | Encrypted `.svkey` | `RecoveryDialogV3` | `RecoveryDialogV3` | `RecoveryDialogV32` | Reconstructed-pepper recovery | Persistent V3.3.1 attempt accounting plus wired X25519 ratcheting and owner recovery |
+| **Offline Integrity & Path Binding** | GCM auth-tag oracle | GCM auth-tag oracle | GCM auth-tag oracle | GCM auth-tag oracle | GCM auth-tag oracle | CTR honey envelope | Key-committing slots | Dual CTR envelopes | 60-byte pepper-bound Bloom AEAD | **Pepper-bound manifest MAC** protects manifest integrity; **path-bound slot AAD** binds encrypted slots to their protected paths |
+| **Audit & Tamper Evidence** | None | None | None | None | Honey audit log | Canary telemetry | Forward-secure hash chain | Coercion audit + forward-secure chain | V3.3 Bloom hardening | **`ForwardSecureAuditLogV331`** provides owner-verifiable append-only forensic integrity in the V3.3.1 workspace |
+| **External Share Handling** | None | None | None | None | None | None | None | Optional Share 2 location | Shamir threshold pepper | **Enforced external Share 2 storage** for V3.3.1 initialization and recovery |
+| **C++20 Evaluation** | None | None | None | None | None | None | None | C++/v3.2 evaluation | C++20 suite | 99.9998% v3.2 reduction vs. 0% v3.3.1; 0/1,000,000 Shamir matches at 1.651280M guesses/sec; 16,874-byte entropy/CTR sanity; 0/1,000 residual locked-arena matches |
 
 ---
 
@@ -86,48 +86,50 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 * **JDK 17 or newer** (`java -version` / `javac -version`). No Maven, Gradle, or external JARs required.
 * *(Optional)* Place a password wordlist (e.g., `rockyou.txt` renamed to `passwords.txt`) in `~/.smartvault/datasets/` (or set `SMARTVAULT_DATASETS`). If absent, SmartVault generates a starter wordlist automatically.
 
-### Option 1: Download & Run the Executable JAR (`SmartVault-v3.3.0.jar`)
+### Option 1: Download & Run the Executable JAR (`SmartVault-v3.3.1.jar`)
 
-1. Download `SmartVault-v3.3.0.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
-2. Launch the desktop app with the V3.3 pepper-bound Bloom implementation:
+1. Download `SmartVault-v3.3.1.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
+2. Launch the V3.3.1 hardening release. It uses the dedicated `~/.smartvault/v331/` directory:
 
 ```bash
-java -jar SmartVault-v3.3.0.jar
+java -jar SmartVault-v3.3.1.jar
 ```
 
 ### Option 2: Build the JAR from Source
 
 **macOS / Linux:**
 ```bash
-chmod +x scripts/build-jar-v33.sh
-./scripts/build-jar-v33.sh
+chmod +x scripts/build-jar-v331.sh
+./scripts/build-jar-v331.sh
 
-# Launch the packaged V3.3.0 Vault GUI
-java -jar dist/SmartVault-v3.3.0.jar
+# Launch the packaged V3.3.1 Vault GUI
+java -jar dist/SmartVault-v3.3.1.jar
 
-# Optional: Run the RFC 9106 Argon2id and V2.3–V3.3 Security self-tests
+# Optional: Run the RFC 9106 Argon2id and V2.3–V3.3.1 Security self-tests
 java -cp out com.smartvault.v2.Argon2idSelfTest
 java -cp out com.smartvault.v2.V23SecuritySelfTest
 java -cp out com.smartvault.v3.V30SecuritySelfTest
 java -cp out com.smartvault.v3.V31SecuritySelfTest
 java -cp out com.smartvault.v3.V32SecuritySelfTest
 java -cp out com.smartvault.v3.V33SecuritySelfTest
+java -cp out com.smartvault.v3.V331SecuritySelfTest
 ```
 
 **Windows (PowerShell):**
 ```powershell
-.\scripts\build-jar-v33.ps1
+.\scripts\build-jar-v331.ps1
 
-# Launch the packaged V3.3.0 Vault GUI
-java -jar dist\SmartVault-v3.3.0.jar
+# Launch the packaged V3.3.1 Vault GUI
+java -jar dist\SmartVault-v3.3.1.jar
 
-# Optional: Run the RFC 9106 Argon2id and V2.3–V3.3 Security self-tests
+# Optional: Run the RFC 9106 Argon2id and V2.3–V3.3.1 Security self-tests
 java -cp out com.smartvault.v2.Argon2idSelfTest
 java -cp out com.smartvault.v2.V23SecuritySelfTest
 java -cp out com.smartvault.v3.V30SecuritySelfTest
 java -cp out com.smartvault.v3.V31SecuritySelfTest
 java -cp out com.smartvault.v3.V32SecuritySelfTest
 java -cp out com.smartvault.v3.V33SecuritySelfTest
+java -cp out com.smartvault.v3.V331SecuritySelfTest
 ```
 
 ### Compile & Run V1 / V2 (Historical & Legacy CLI)
@@ -215,6 +217,12 @@ chmod +x benchmarks/run-benchmark.sh
 * **Pepper-Bound AEAD Bloom Filter (`PepperedBloomFilter`, V3.3):** Removes plaintext `(K_BF, B)` from the header, derives `K_BF` and `K_enc` with HKDF from the reconstructed Shamir pepper, and stores a fixed 60-byte AES-256-GCM blob so single and dual workspace headers are each exactly `16,874` bytes.
 * **C++20 Adversarial & Memory Forensics Suite (V3.3):** The zero-dependency `benchmarks/cpp-attacker-sim/` suite evaluates offline Bloom leakage, Shamir single-share guessing, and locked-RAM scrubbing with C++20.
 
+## Release Notes: V3.3.1 (2026-12-05)
+
+* **V3.3.1 Hardening:** Uses its own `~/.smartvault/v331/` workspace with enforced external Share 2 storage and crash-safe, overwrite-protected atomic initialization.
+* **Integrity Binding:** Adds a pepper-bound manifest MAC and path-bound slot AAD so manifest content and individual encrypted slot paths are cryptographically authenticated.
+* **State & Recovery:** Persists failed-attempt accounting, wires X25519 ratcheting and owner recovery into the release flow, and adds owner-verifiable `ForwardSecureAuditLogV331` evidence.
+* **C++20 Evaluation:** `benchmarks/output/cpp_v331_eval_report.md` reports 99.9998% v3.2 offline candidate reduction versus 0% for v3.3.1, 0/1,000,000 Shamir single-share matches at 1,651,280 guesses/sec, 16,874-byte single/dual header entropy checks, and 0/1,000 residual matches in the locked test arena.
 
 ## Acknowledgments
 SmartVault is inspired by the need for robust, user-friendly security tools that empower users to protect their digital assets against evolving threats. We acknowledge the contributions of the open-source community and the valuable feedback from our users that have helped shape the development of SmartVault.
