@@ -79,8 +79,10 @@ jobs:
         shell: bash
         run: |
           chmod +x scripts/build-jar-v33.sh
-          ./scripts/build-jar-v33.sh "${GITHUB_REF_NAME}"
-          cp dist/SmartVault-v3.3.0.jar "dist/SmartVault-${GITHUB_REF_NAME}.jar"
+          ./scripts/build-jar-v33.sh
+          if [ "dist/SmartVault-v3.3.0.jar" != "dist/SmartVault-${GITHUB_REF_NAME}.jar" ]; then
+            cp dist/SmartVault-v3.3.0.jar "dist/SmartVault-${GITHUB_REF_NAME}.jar"
+          fi
 
       - name: Attach JAR to GitHub Release
         uses: softprops/action-gh-release@v2
