@@ -263,3 +263,28 @@ vault_v32.header ("SVLT32\0", 16,928 bytes fixed at shieldLevel = 0)
 1. **Primary Workspace:** Unwraps primary `KeyCommittingAead` slots, restores files to disk with full read/write access (Add Files, Remove Selected, Change Password, Re-Lock, Auto Re-Lock), and cleans `session_files/`.
 2. **Alternate Workspace (Coercion Defense):** Unwraps secondary `KeyCommittingAead` files with **full read/write access** and zero visual differences in badges or UI logs (no `"Honey"`, `"Decoy"`, `"Canary"`, or `"Duress"` text). Silently derives `tokenId` via `CanaryTokenInjector`, appends `verdict=COERCION_ACCESS` into `ForwardSecureAuditLog` (`~/.smartvault/v32/audit_chain.log`), and—when `SMARTVAULT_CANARY_URL` is configured—also records `audit_telemetry.log` and dispatches an async non-blocking 2-second HTTP GET webhook ping.
 3. **Wrong Password Fallback:** Evaluates both 96-byte envelopes without throwing `AEADBadTagException` and falls back to exact-size `HoneyDteCodec` + `CanaryTokenInjector` decoys inside `~/.smartvault/v32/session_files/` while verifying audit chain integrity via `Ctrl+Shift+V`.
+
+---
+
+## 9. V3.3 Offline Bloom Hardening & C++20 Evaluation
+
+SmartVault v3.3.0 binds the positional Bloom filter and its ciphertext to the reconstructed Shamir $(2,3)$ pepper $P$. The previous `(K_BF, B)` representation exposed a plaintext 32-byte Bloom key and a 32-byte Bloom bitset in the vault header, allowing a cached pepper or leaked header to create an offline password-candidate oracle.
+
+### Pepper-Derived Bloom Envelope (`PepperedBloomFilter`)
+For a reconstructed 32-byte pepper $P$, V3.3 derives independent keys with HKDF-SHA256:
+
+$$\text{PRK}=\text{HMAC-SHA256}(P,\; S_{\text{bloom}})$$
+$$K_{\text{BF}}=\text{HKDF-Expand}(\text{PRK},\;\text{"SMARTVAULT-V33-BLOOM-K"},\;32)$$
+$$K_{\text{enc}}=\text{HKDF-Expand}(\text{PRK},\;\text{"SMARTVAULT-V33-BLOOM-E"},\;32)$$
+
+The password Bloom filter $B$ is then encrypted with AES-256-GCM under $K_{\text{enc}}$, using a fresh 12-byte nonce and a domain-separated header AAD. The fixed V3.3 AEAD blob is 60 bytes (`12-byte nonce || 32-byte ciphertext || 16-byte GCM tag`) and replaces both the plaintext Bloom key and plaintext filter in the header. Single-workspace and dual-workspace headers are therefore identical in size at **16,874 bytes**.
+
+Without $P$, an offline attacker cannot derive $K_{\text{BF}}$, construct candidate filters, or verify $K_{\text{enc}}$-authenticated Bloom material. The AES-GCM ciphertext, nonce, and tag are computationally indistinguishable from the corresponding pseudorandom header bytes under the AES/GCM assumptions, and reveal neither $B$ nor a password-candidate ordering. Candidate testing no longer has a Bloom-derived offline acceptance/rejection boundary; the attacker must instead rely on indistinguishable vault-oracle behavior and unknown Shamir shares.
+
+### Empirical C++20 Benchmark Summary
+The zero-dependency C++20 suite in `benchmarks/cpp-attacker-sim/` uses `crypto_primitives_v33.hpp`, `offline_attacker_v33.cpp`, and `mem_scrubber_probe_v33.cpp`. Its evaluation is recorded in `benchmarks/output/cpp_v33_eval_report.md`:
+
+* **Offline Bloom candidate filter:** Over a 500,000-candidate dictionary, v3.2's plaintext public `(K_BF, B)` state yielded a 141,389 guesses/sec matching-bucket result and **99.9998% candidate reduction** (matching bucket $n_b=1$). With the v3.3 AEAD blob and no pepper, the suite reported **0 offline candidate tests and 0% reduction**.
+* **Shamir single-share resistance:** The suite made **1,000,000 guesses** for a reconstructed pepper from a single share and observed **0 matches** at approximately **1.817 million guesses/sec**.
+* **Dual-envelope and CTR oracles:** 100,000 wrong-password trials for each model produced **0 decryption exceptions** for both single and dual headers, with observed byte entropy above 7.98 bits/byte and chi-square results within the report's 255-degree-of-freedom model.
+* **Locked-RAM memory hygiene:** Across 1,000 trials, `VirtualLock`/`mlock` plus `SecureBuffer<32>` reported **1,000/1,000 pages locked** and **0 residual RAM matches**. The baseline reported 0/1,000 locked pages and all 1,000 residual matches. This result confirms the memory-scrubbing mechanism in the evaluation; it does not make the host or the OS physically uncompromised.
