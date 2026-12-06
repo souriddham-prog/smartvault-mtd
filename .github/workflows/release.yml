@@ -58,6 +58,16 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/build-jar-v332.ps1
+        
+      - name: Compile and Run C++20 v3.3.2 Evaluation Suite (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ./benchmarks/run-cpp-v332-eval.sh
+
+      - name: Compile and Run C++20 v3.3.2 Evaluation Suite (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./benchmarks/run-cpp-v332-eval.ps1
 
   release:
     name: Package and Publish Release
@@ -90,12 +100,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/SmartVault-${{ github.ref_name }}.jar
-      - name: Compile and Run C++20 v3.3.2 Evaluation Suite (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: ./benchmarks/run-cpp-v332-eval.sh
-
-      - name: Compile and Run C++20 v3.3.2 Evaluation Suite (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./benchmarks/run-cpp-v332-eval.ps1
+      
