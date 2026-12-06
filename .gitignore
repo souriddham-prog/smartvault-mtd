@@ -26,4 +26,8 @@ rockyou.txt
 dist/
 
 # Benchmark artifacts
-benchmarks/output/
+benchmarks/output/*
+!benchmarks/output/*.md
+
+# Versioned benchmark fixtures
+!benchmarks/fixtures/*.bin

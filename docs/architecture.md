@@ -356,3 +356,33 @@ The corrected results from `benchmarks/output/cpp_v332_eval_report.md` are:
 * **Shamir Share-2 resistance:** 1,000,000 Share-2 guesses produce 0 matches at 1,615,585 guesses/sec.
 * **Real Java header CTR sanity:** Java-exported fixtures are exactly 17,505 bytes for both single and dual workspaces. Measured entropy is 7.98796 and 7.98948 bits/byte; chi-square values are 293.33967 and 255.84273 (255 df); both 100,000-guess loops record 0 exceptions. These are empirical sanity checks, not formal indistinguishability proofs.
 * **Scoped locked-RAM check:** `SecureBuffer<32>` with `VirtualLock`/`mlock` reports 1,000/1,000 locked buffers and 0 residual matches across 1,000 trials. The baseline reports 0/1,000 locked buffers and 1,000 residual matches. The report explicitly limits these findings to the dedicated locked test arena.
+
+---
+
+## 12. V3.4.0 Final Hardening Release (2026-12-06)
+
+SmartVault v3.4.0 runs in its own `~/.smartvault/v340/` workspace and is the superseding hardening line after v3.3.2. It preserves Shamir $(2,3)$ threshold reconstruction and pepper-bound Bloom secrecy while strengthening fail-closed initialization, staged restore safety, and owner-verifiable audit anchoring.
+
+### Core v3.4.0 Hardening
+* **Fail-Closed Initialization + Atomic-Move Recovery:** Initialization and recovery writes are structured so partially completed state is never treated as successfully initialized state.
+* **Collision-Safe Staged Restore:** Restore paths are staged and verified before plaintext replacement to avoid filename/slot collisions and unintended overwrite races.
+* **Concurrent-Edit Preservation on Re-Seal:** Re-seal preserves valid concurrent file updates instead of flattening them into a stale pre-edit snapshot.
+* **Display-Only Stealth Redaction:** Deceptive and coercion-sensitive indicators remain redacted in visible UI labels while preserving owner-verifiable audit evidence.
+
+### Owner-Pinned Audit and Share-2 Witness
+v3.4.0 keeps the owner-pinned audit root model and introduces explicit witness handling for Share-2 rollback detection:
+
+$$H_{\text{audit-root}}=\text{SHA-256}(k_0^{\text{sealed}})$$
+
+The audit root and witness metadata are signed under the owner's Ed25519 chain so independent verification can detect rollback or forged append sequences. Coercion entries intentionally avoid password-derived hashes, preserving forensic utility without converting password attempts into auditable match tokens.
+
+### Verified C++20 Evaluation (`cpp_v340_eval_report.md`)
+
+The exact measured results in `benchmarks/output/cpp_v340_eval_report.md` are:
+
+* **Offline Bloom filtering:** 500000 / 500000 distinct dictionary entries; 33751 guesses/sec public-filter throughput; matching bucket 1; 99.9998% reduction; empirical $I(PW;B,K)=18.9316$ bits; and 0 offline candidate tests (0% reduction) without pepper.
+* **Estimator sanity:** At q=0, 200000 independent draws report intersection-numerator bias of -0.00868 bits (tolerance 0.06).
+* **Leaked-pepper one-sided sweep:** live FA/live FR pairs are (0.1290, 0.6560), (0.0760, 0.3960), (0.0100, 0.2400), (0.0000, 0.0440), and (0.0000, 0.0000) for epsilon0 values 0.25, 0.5, 1.0, 2.0, and inf, respectively.
+* **Share-2 single-share guessing:** 1000000 guesses, 0 matches, 1513263 guesses/sec.
+* **Actual Java SV340 header sanity:** both single and dual fixtures are 17874 bytes; entropy 7.98923 and 7.98800 bits/byte; chi-square 274.04252 and 296.01320 (255 df); 100000 CTR guesses each; 0 exceptions.
+* **Scoped locked-RAM forensic check:** `SecureBuffer<32>` yields 1000/1000 locked buffers with 0 residual matches across 1000 trials; baseline yields 0/1000 locked buffers with 1000 residual matches.

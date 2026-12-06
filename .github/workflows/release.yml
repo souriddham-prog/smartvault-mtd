@@ -35,7 +35,7 @@ jobs:
           javac --release 17 -d out v2-core/src/com/smartvault/v2/*.java v3-core/src/com/smartvault/v3/*.java
           javac --release 17 -cp out -d out/bench benchmarks/java-eval/*.java
 
-      - name: Verify Argon2id, V2.3, V3.0, V3.1, V3.2, V3.3, V3.3.1, and V3.3.2 Security Self-Tests
+      - name: Verify Argon2id, V2.3, V3.0, V3.1, V3.2, V3.3, V3.3.1, V3.3.2, and V3.4.0 Security Self-Tests
         shell: bash
         run: |
           java -cp out com.smartvault.v2.Argon2idSelfTest
@@ -46,33 +46,44 @@ jobs:
           java -cp out com.smartvault.v3.V33SecuritySelfTest
           java -cp out com.smartvault.v3.V331SecuritySelfTest
           java -cp out com.smartvault.v3.V332SecuritySelfTest
+          java -cp out com.smartvault.v3.V340SecuritySelfTest
+
+      - name: Compile and Run C++20 v3.4.0 Evaluation Suite (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ./benchmarks/run-cpp-v340-eval.sh
+
+      - name: Compile and Run C++20 v3.4.0 Evaluation Suite (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./benchmarks/run-cpp-v340-eval.ps1
+
+      - name: Append v3.4.0 benchmark report to summary
+        shell: pwsh
+        run: Get-Content benchmarks/output/cpp_v340_eval_report.md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Upload v3.4.0 benchmark report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpp-v340-eval-report-${{ matrix.os }}
+          path: benchmarks/output/cpp_v340_eval_report.md
 
       - name: Build executable JAR (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          chmod +x scripts/build-jar-v332.sh
-          ./scripts/build-jar-v332.sh
+          chmod +x scripts/build-jar-v340.sh
+          ./scripts/build-jar-v340.sh
 
       - name: Build executable JAR (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/build-jar-v332.ps1
-        
-      - name: Compile and Run C++20 v3.3.2 Evaluation Suite (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: ./benchmarks/run-cpp-v332-eval.sh
-
-      - name: Compile and Run C++20 v3.3.2 Evaluation Suite (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./benchmarks/run-cpp-v332-eval.ps1
+        run: ./scripts/build-jar-v340.ps1
 
   release:
     name: Package and Publish Release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/') && github.ref == 'refs/tags/v3.4.0'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -87,17 +98,19 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Build release JAR (SmartVaultV332Window)
+      - name: Build release JAR (SmartVaultV340Window)
         shell: bash
         run: |
-          chmod +x scripts/build-jar-v332.sh
-          ./scripts/build-jar-v332.sh
-          if [ "dist/SmartVault-v3.3.2.jar" != "dist/SmartVault-${GITHUB_REF_NAME}.jar" ]; then
-            cp dist/SmartVault-v3.3.2.jar "dist/SmartVault-${GITHUB_REF_NAME}.jar"
+          chmod +x scripts/build-jar-v340.sh
+          ./scripts/build-jar-v340.sh
+          if [ "dist/SmartVault-v3.4.0.jar" != "dist/SmartVault-${GITHUB_REF_NAME}.jar" ]; then
+            cp dist/SmartVault-v3.4.0.jar "dist/SmartVault-${GITHUB_REF_NAME}.jar"
           fi
 
-      - name: Attach JAR to GitHub Release
+      - name: Attach JAR and benchmark report to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/SmartVault-${{ github.ref_name }}.jar
+          files: |
+            dist/SmartVault-v3.4.0.jar
+            benchmarks/output/cpp_v340_eval_report.md
       
