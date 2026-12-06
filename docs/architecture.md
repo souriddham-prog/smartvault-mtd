@@ -319,3 +319,40 @@ The zero-dependency C++20 suite in `benchmarks/cpp-attacker-sim/` validates the 
 * **Shamir single-share guessing:** 1,000,000 guesses produced **0 matches** at **1,651,280 guesses/sec**.
 * **Structured header CTR sanity:** The 16,874-byte single and dual workspace models had measured byte entropy of 7.99102 and 7.99075 bits/byte, chi-square values of 209.03141 and 214.34135 (255 df), 100,000 CTR guesses per model, and **0 authentication exceptions**. This is a sanity result, not a formal indistinguishability proof.
 * **Locked-RAM forensic check:** `SecureBuffer<32>` with `VirtualLock`/`mlock` reported 1,000/1,000 locked buffers and **0 residual matches** across 1,000 trials. The baseline reported 0/1,000 locked buffers and 1,000 residual matches. The report explicitly limits this to the dedicated locked test arena, not process-wide memory erasure.
+
+---
+
+## 11. V3.3.2 Final Hardening Release (2026-12-05)
+
+SmartVault v3.3.2 uses a separate `~/.smartvault/v332/` workspace. It does not claim or perform automatic migration from V3.2, V3.3, or V3.3.1 directories.
+
+### External Share 2 and Fixed Header Layout
+V3.3.2 verifies external Share 2 through `FileStore` and writes the share directly in memory using `StandardOpenOption.CREATE_NEW`, preventing an in-place overwrite of an existing external Share 2 file. The serialized single and dual workspace headers are fixed and padded to **17,505 bytes**, reducing header-size ambiguity and retaining the pepper-bound Bloom and workspace integrity layout.
+
+### Full Slot Verification Before Deletion
+Before plaintext deletion or replacement, V3.3.2 completes full AEAD decryption and integrity verification for every affected slot. A successful plaintext result is not replaced unless the corresponding slot verification succeeds. This ordering ensures that a failed integrity check does not produce a post-delete plaintext rollback path.
+
+### Owner-Pinned Forward-Secure Audit Journal (`ForwardSecureAuditLogV332`)
+The V3.3.2 audit journal pins verification state to the owner by sealing the initial chain key and deriving the owner binding as:
+
+$$k_0^{\text{sealed}}=\text{EncryptOwnerSeal}(k_0)$$
+$$H_0=\text{SHA-256}(k_0^{\text{sealed}})$$
+
+Each append is committed as a single atomic journal record. Coercion entries contain the recorded verdict and forensic counters but **no password-derived hashes**, preventing an attempted password from becoming a reversible or matchable audit identifier. Existing forward-secure ratchet behavior remains applicable to later records.
+
+### Generation Re-Sealing and Attempt Accounting
+V3.3.2 separates persistent internal state from visible UI shield transitions:
+
+* Every state reseal increments the generation (`gen + 1`) and authenticates the new attempt state before committing it.
+* The attempt-accounting pre-check validates an authenticated attempt MAC before work is accepted or persisted.
+* X25519 ratchet state can advance independently of the visible shield transition, so a persistent or internal transition is not misrepresented as a user-visible one.
+* Re-sealed state remains compatible with the fixed padded V3.3.2 header while preserving owner recovery and threshold-pepper reconstruction.
+
+### Exact C++20 v3.3.2 Evaluation Summary
+The corrected results from `benchmarks/output/cpp_v332_eval_report.md` are:
+
+* **Offline Bloom filtering:** 500,000 of 500,000 dictionary entries are distinct. The public-filter evaluator reports 82,389 guesses/sec, one matching bucket, 99.9998% candidate reduction, and empirical $I(PW;B,K)=18.9316$ bits. The v3.3.2 AEAD blob with no reconstructed pepper yields 0 offline candidate tests and 0% reduction.
+* **Unbiased one-sided DP sweep:** Independent-mask estimates report a sanitized q=0 Dice estimate with 200,000 draws and -0.00698 bits of bias, within the report's 0.06-bit tolerance. The epsilon sweep remains bounded by the report's one-sided live-Dice MAE and false accept/reject measurements.
+* **Shamir Share-2 resistance:** 1,000,000 Share-2 guesses produce 0 matches at 1,615,585 guesses/sec.
+* **Real Java header CTR sanity:** Java-exported fixtures are exactly 17,505 bytes for both single and dual workspaces. Measured entropy is 7.98796 and 7.98948 bits/byte; chi-square values are 293.33967 and 255.84273 (255 df); both 100,000-guess loops record 0 exceptions. These are empirical sanity checks, not formal indistinguishability proofs.
+* **Scoped locked-RAM check:** `SecureBuffer<32>` with `VirtualLock`/`mlock` reports 1,000/1,000 locked buffers and 0 residual matches across 1,000 trials. The baseline reports 0/1,000 locked buffers and 1,000 residual matches. The report explicitly limits these findings to the dedicated locked test arena.
