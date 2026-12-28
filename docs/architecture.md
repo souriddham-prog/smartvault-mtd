@@ -386,3 +386,44 @@ The exact measured results in `benchmarks/output/cpp_v340_eval_report.md` are:
 * **Share-2 single-share guessing:** 1000000 guesses, 0 matches, 1513263 guesses/sec.
 * **Actual Java SV340 header sanity:** both single and dual fixtures are 17874 bytes; entropy 7.98923 and 7.98800 bits/byte; chi-square 274.04252 and 296.01320 (255 df); 100000 CTR guesses each; 0 exceptions.
 * **Scoped locked-RAM forensic check:** `SecureBuffer<32>` yields 1000/1000 locked buffers with 0 residual matches across 1000 trials; baseline yields 0/1000 locked buffers with 1000 residual matches.
+
+---
+
+## 13. V4.0.0 Post-Quantum Core & Living CBOM (2026-12-28)
+
+SmartVault v4.0.0 (`v4-core/src/com/smartvault/v4/`) upgrades the cryptographic core to pure standard-library **JDK 25+ LTS** (`--release 25`, zero external JARs) using its own `~/.smartvault/v400/` workspace and versioned `SV400\0\0\0` headers tagged with algorithm suite `0x02` (`Hybrid-X25519-MLKEM768+Ed25519-MLDSA65`). Legacy `v1`–`v3.4.0` modules remain preserved and compile under `--release 17` on Temurin 25 LTS.
+
+### O(1)-Space Hybrid `X25519 + ML-KEM-768` Ratchet (`HybridKemProviderV400`)
+Using JDK 25 `KeyPairGenerator.getInstance("ML-KEM-768")`, `KEM.getInstance("ML-KEM")`, `KeyAgreement.getInstance("X25519")`, and `KDF.getInstance("HKDF-SHA256")`, v4.0.0 performs a single hybrid encapsulation at setup (`Shield 0`):
+
+$$\text{IKM} = \text{ss}_{\text{X25519}} \;\|\; \text{ss}_{\text{ML-KEM}} \;\|\; \text{ct}_{\text{ML-KEM}} \;\|\; \text{pk}_{\text{X25519}}$$
+$$R_0 = \text{HKDF-SHA256}(\text{IKM},\; S_{\text{vault}},\; \text{"SV400-HYBRID-R0"})$$
+
+On each shield ratchet step $t \to t+1$, the engine unwraps the 60-byte encrypted state $R_t$, derives `shiftChar_t` from $R_t$, advances $R_{t+1} = \text{HKDF-Expand}(R_t,\; \text{"SV400-RATCHET"} \| t)$, overwrites the fixed 60-byte header slot with wrapped $R_{t+1}$, and wipes $R_t$. Deriving `shiftChar_t` before advancing ensures post-ratchet state compromises cannot invert past shift characters, while keeping the serialized `SV400` header strictly O(1) at **`26,995` bytes** across single/dual workspaces and all shield levels:
+
+* Public/ciphertext sizes: `X25519` (`44B` pub / `48B` priv), `ML-KEM-768` (`1206B` pub / `86B` priv / `1088B` ct), `Ed25519` (`44B` pub / `48B` priv / `64B` sig), `ML-DSA-65` (`1974B` pub / `54B` priv / `3309B` sig).
+* Owner keystore: `~/.smartvault/keys/owner_private_key_v400.svkey` encrypted with Argon2id (`64 MiB`, `t=3`) + AES-256-GCM.
+
+### Hybrid `Ed25519 + ML-DSA-65` Audit Root & Witness Signatures (`HybridAnchorSignerV400`)
+Both the owner-pinned audit root (`SHA-256(sealed_k0) || genesisHash` in `ForwardSecureAuditLogV400`) and the external Share 2 monotonic rollback witness (`external_token_share_2.svp.witness`) carry **both** `Ed25519` (`64B`) and `ML-DSA-65` (`3309B`) signatures. Verification evaluates both algorithms independently without short-circuiting and catches `SignatureException` per algorithm so tampering with either signature returns `false`. Re-sealing (`sealWorkspace`) advances the external witness alongside the updated header so legitimate re-locks remain strictly synchronized.
+
+### Living CBOM Exporter (`CbomExporterV400`)
+`CbomExporterV400` exports zero-dependency JSON and CSV reports aligned with **RBI Q-SAFE / SETU Annex III (Domains A–E)**:
+* **Domain A:** Inventory & suite code (`0x02`)
+* **Domain B:** Key, ciphertext, tag, and KDF parameters
+* **Domain C:** JDK provider, standard reference (FIPS 203/204, RFC 7748/8032/9106/5869), and quantum status
+* **Domain D:** Usage context and rotation timestamp
+* **Domain E:** Mosca's Inequality risk tag (`SHORT` / `MEDIUM` / `LONG`)
+
+### V4.0.0 Audit Fixes & Hardening
+* **Unlock-time Share 2 `FileStore` check:** `VaultStorageV400.validateShare2FileStoreForUnlock` re-verifies volume separation on unlock and password change.
+* **Stealth & zero network exfiltration:** Neutral window title (`"SmartVault"`), unconditional alternate workspace routing (never disabled by `SMARTVAULT_STEALTH_MODE`), display-only stealth keyword redaction, and purely offline AES-256-CTR fallback sessions (zero `HoneyDteCodec` / `SMARTVAULT_LLM_URL` HTTP POSTs).
+
+### Verified C++20 v4.0.0 Evaluation (`cpp_v400_eval_report.md`)
+* **Offline Bloom filtering:** `500000 / 500000` distinct dictionary entries; `68497 guesses/sec` public-filter throughput; matching bucket `1`; `99.9998%` candidate reduction; empirical $I(PW;B,K) = 18.9316$ bits; `0` offline candidate tests (`0%` reduction) without pepper.
+* **Estimator sanity:** `q=0` exact Dice; `200000` independent draws; intersection-numerator bias `-0.00868` bits (tolerance `0.06`).
+* **Leaked-pepper one-sided DP sweep:** live FA / live FR pairs `(0.1290, 0.6560)`, `(0.0760, 0.3960)`, `(0.0100, 0.2400)`, `(0.0000, 0.0440)`, and `(0.0000, 0.0000)` at $\varepsilon_0 \in \{0.25, 0.5, 1.0, 2.0, \infty\}$.
+* **Shamir (2,3) single-share guessing:** `1000000` guesses, `0` matches, `1235738 guesses/sec` (`PASS`).
+* **Actual Java `SV400` header CTR sanity:** both single and dual fixtures are **`26995` bytes**; entropy `7.99203` and `7.99200` bits/byte; chi-square `299.56922` and `299.72095` (255 df); `100000` CTR guesses each; `0` exceptions (atomic output checksum `14302461727095273251`).
+* **4 KiB page-aligned memory scrubber probe (`mem_scrubber_probe_v400.cpp`):** Allocates each trial buffer on its own 4 KiB page boundary (`VirtualAlloc` / `posix_memalign`) and applies/releases `VirtualLock`/`mlock` per page so no OS page is shared across sibling buffers. Results across `1000` trials: **`44/1000` distinct locked pages** (reflecting OS default locked-memory limits), **`0` residual matches (`PASS`)**, **`3679.3 ns/op`**, checksum sink `0`.
+

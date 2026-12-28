@@ -25,9 +25,17 @@ rockyou.txt
 # Packaged releases
 dist/
 
-# Benchmark artifacts
+# Benchmark artifacts (keep Markdown reports tracked; ignore compiled binaries)
 benchmarks/output/*
 !benchmarks/output/*.md
+!benchmarks/output/cpp_v400_eval_report.md
+benchmarks/output/*.exe
+benchmarks/output/offline_attacker_*
+benchmarks/output/mem_scrubber_probe_*
 
 # Versioned benchmark fixtures
 !benchmarks/fixtures/*.bin
+!benchmarks/fixtures/v400_*.bin
+
+#Meant for Agents
+V4_BASELINE.md
