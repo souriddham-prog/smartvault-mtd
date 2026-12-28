@@ -81,26 +81,26 @@ For full mathematical details on the KDF chain, Bloom filter encoding, and Marko
 * **JDK 25 LTS or newer** for `v4.0.0` (`--release 25`, native `ML-KEM-768`, `ML-DSA-65`, and `HKDF-SHA256`). Legacy `v1`–`v3.4.0` modules still compile cleanly with `--release 17` under Temurin 25 LTS. No Maven, Gradle, or external JARs required.
 * *(Optional)* Place a password wordlist (e.g., `rockyou.txt` renamed to `passwords.txt`) in `~/.smartvault/datasets/` (or set `SMARTVAULT_DATASETS`). If absent, SmartVault generates a starter wordlist automatically.
 
-### Option 1: Download & Run the Executable JAR (`SmartVault-v4.0.0.jar`)
+### Option 1: Download & Run the Executable JAR (`SmartVault-v4.0.1.jar`)
 
-1. Download `SmartVault-v4.0.0.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
-2. Launch the V4.0.0 Post-Quantum release. It uses the dedicated `~/.smartvault/v400/` directory:
+1. Download `SmartVault-v4.0.1.jar` from the [Latest GitHub Release](https://github.com/souriddham-prog/smartvault-mtd/releases/latest).
+2. Launch the V4.0.1 Post-Quantum patch release. It uses the dedicated `~/.smartvault/v400/` directory and `SV400` wire format:
 
 ```bash
-java -jar SmartVault-v4.0.0.jar
+java -jar SmartVault-v4.0.1.jar
 ```
 
 ### Option 2: Build the JAR from Source
 
 **macOS / Linux:**
 ```bash
-chmod +x scripts/build-jar-v400.sh
-./scripts/build-jar-v400.sh
+chmod +x scripts/build-jar-v401.sh
+./scripts/build-jar-v401.sh
 
-# Launch the packaged V4.0.0 Vault GUI
-java -jar dist/SmartVault-v4.0.0.jar
+# Launch the packaged V4.0.1 Vault GUI
+java -jar dist/SmartVault-v4.0.1.jar
 
-# Optional: Run the RFC 9106 Argon2id and V2.3–V4.0.0 Security self-tests
+# Optional: Run the RFC 9106 Argon2id and V2.3–V4.0.1 Security self-tests
 java -cp out com.smartvault.v2.Argon2idSelfTest
 java -cp out com.smartvault.v2.V23SecuritySelfTest
 java -cp out com.smartvault.v3.V30SecuritySelfTest
@@ -111,16 +111,17 @@ java -cp out com.smartvault.v3.V331SecuritySelfTest
 java -cp out com.smartvault.v3.V332SecuritySelfTest
 java -cp out com.smartvault.v3.V340SecuritySelfTest
 java -cp out/v4 com.smartvault.v4.V400SecuritySelfTest
+java -cp out/v4 com.smartvault.v4.V401SecuritySelfTest
 ```
 
 **Windows (PowerShell):**
 ```powershell
-.\scripts\build-jar-v400.ps1
+.\scripts\build-jar-v401.ps1
 
-# Launch the packaged V4.0.0 Vault GUI
-java -jar dist\SmartVault-v4.0.0.jar
+# Launch the packaged V4.0.1 Vault GUI
+java -jar dist\SmartVault-v4.0.1.jar
 
-# Optional: Run the RFC 9106 Argon2id and V2.3–V4.0.0 Security self-tests
+# Optional: Run the RFC 9106 Argon2id and V2.3–V4.0.1 Security self-tests
 java -cp out com.smartvault.v2.Argon2idSelfTest
 java -cp out com.smartvault.v2.V23SecuritySelfTest
 java -cp out com.smartvault.v3.V30SecuritySelfTest
@@ -131,6 +132,7 @@ java -cp out com.smartvault.v3.V331SecuritySelfTest
 java -cp out com.smartvault.v3.V332SecuritySelfTest
 java -cp out com.smartvault.v3.V340SecuritySelfTest
 java -cp out\v4 com.smartvault.v4.V400SecuritySelfTest
+java -cp out\v4 com.smartvault.v4.V401SecuritySelfTest
 ```
 
 ### Compile & Run V1 / V2 (Historical & Legacy CLI)
@@ -283,6 +285,11 @@ chmod +x benchmarks/run-benchmark.sh
 * **Living CBOM Exporter (`CbomExporterV400`):** Zero-dependency RBI Q-SAFE / SETU Annex III (Domains A–E) JSON and CSV export built directly into `SmartVaultV400Window`, reporting key/ciphertext/signature sizes, KDF parameters, rotation timestamps, and Mosca risk tags (`SHORT` / `MEDIUM` / `LONG`).
 * **Audit Fixes:** Unlock-time Share 2 `FileStore` separation re-verification, neutral window title (`SmartVault`), unconditional alternate workspace routing, zero HTTP/LLM POSTs (purely offline AES-256-CTR fallback), and literal `FIXED_HEADER_BYTES == 26995` assertions in `V400SecuritySelfTest`.
 * **C++20 Evaluation (`cpp_v400_eval_report.md`):** 500000/500000 distinct dictionary entries, 68497 guesses/sec, matching bucket 1, 99.9998% candidate reduction, empirical $I(PW;B,K)=18.9316$ bits, estimator sanity bias `-0.00868` bits (`q=0`, 200000 draws), 0/1000000 Share-2 matches at 1235738 guesses/sec, 26995-byte real Java `SV400` single/dual header CTR sanity (entropy `7.99203`/`7.99200`, chi-square `299.56922`/`299.72095`, 100000 CTR guesses each, `0` exceptions, checksum `14302461727095273251`), and 4 KiB page-aligned `VirtualLock`/`mlock` scrubber probe with `0/1000` residual matches (`44/1000` distinct locked pages, `3679.3 ns/op`).
+
+## Release Notes: V4.0.1 (2026-12-28)
+
+* **Fail-Closed CBOM Rotation Timestamp Guard (`VaultStorageV401` / `SmartVaultV401Window`):** Both JSON and CSV CBOM export paths reject uninitialized or missing timestamps (`h == null || h.rotationEpochMillis <= 0`) with `IOException("No recorded rotation timestamp is available for export.")` instead of falling back to `Instant.now()`. Verified by `V401SecuritySelfTest` alongside all `v4.0.0` invariants (`SV400` wire format, `FIXED_HEADER_BYTES == 26_995`, hybrid `X25519+ML-KEM-768` / `Ed25519+ML-DSA-65`, unlock-time `FileStore` separation).
+* **CI Release Artifact Freshness (`.github/workflows/release.yml`):** `jobs.release` now downloads the freshly built `cpp-v400-eval-report-ubuntu-latest` artifact immediately before publishing `SmartVault-v4.0.1.jar` and `cpp_v400_eval_report.md`, preventing stale checked-in reports from being attached to releases.
 
 ## Acknowledgments
 SmartVault is inspired by the need for robust, user-friendly security tools that empower users to protect their digital assets against evolving threats. We acknowledge the contributions of the open-source community and the valuable feedback from our users that have helped shape the development of SmartVault.
